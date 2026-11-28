@@ -13,7 +13,9 @@ def run_retailai(*arguments: str) -> str:
     for env_var, option in (("RETAILAI_CONFIG", "--config"), ("RETAILAI_OVERRIDE", "--override")):
         if value := os.environ.get(env_var):
             command.extend((option, value))
-    result = subprocess.run([*command, *arguments], cwd=project_root, stdout=subprocess.PIPE, check=True, text=True)
+    result = subprocess.run(
+        [*command, *arguments], cwd=project_root, stdout=subprocess.PIPE, check=True, text=True
+    )
     return result.stdout.strip()
 
 
@@ -29,7 +31,11 @@ def run_retailai(*arguments: str) -> str:
 def prepare_data() -> None:
     @task
     def prepare_dataset() -> str:
-        return run_retailai("prepare", "--offline") if os.environ.get("RETAILAI_OFFLINE") == "1" else run_retailai("prepare")
+        return (
+            run_retailai("prepare", "--offline")
+            if os.environ.get("RETAILAI_OFFLINE") == "1"
+            else run_retailai("prepare")
+        )
 
     @task
     def validate_baselines(dataset_run_id: str) -> str:

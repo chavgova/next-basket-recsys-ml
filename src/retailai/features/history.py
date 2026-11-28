@@ -37,7 +37,9 @@ class EventIndex:
         self.product_times: dict[str, list[datetime]] = defaultdict(list)
         self.latest_timestamp: datetime | None = None
         for customer_id, timestamp, product_ids in (
-            events_df.select("customer_id", "event_timestamp", "product_ids").sort("event_timestamp", "customer_id").iter_rows()
+            events_df.select("customer_id", "event_timestamp", "product_ids")
+            .sort("event_timestamp", "customer_id")
+            .iter_rows()
         ):
             self.customer_events[customer_id].append(PurchaseEvent(timestamp, tuple(product_ids)))
             for product_id in product_ids:
@@ -82,6 +84,8 @@ class EventIndex:
                 recent = lifetime - bisect_left(timestamps, earliest, hi=lifetime)
                 if recent:
                     recent_counts[product_id] = recent
-        lifetime_top = nsmallest(self.popularity_limit, lifetime_counts, key=lambda sku: (-lifetime_counts[sku], sku))
+        lifetime_top = nsmallest(
+            self.popularity_limit, lifetime_counts, key=lambda sku: (-lifetime_counts[sku], sku)
+        )
         recent_top = nsmallest(self.popularity_limit, recent_counts, key=lambda sku: (-recent_counts[sku], sku))
         return Popularity(tuple(lifetime_top), tuple(recent_top), len(lifetime_counts))

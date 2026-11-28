@@ -5,7 +5,8 @@ import polars as pl
 
 def interaction_features(items_df: pl.DataFrame, as_of: datetime) -> pl.DataFrame:
     return (
-        items_df.group_by("customer_id", "product_id").agg(
+        items_df.group_by("customer_id", "product_id")
+        .agg(
             pl.len().alias("purchase_events"),
             pl.col("event_timestamp").min().alias("first_purchase"),
             pl.col("event_timestamp").max().alias("last_purchase"),

@@ -17,13 +17,17 @@ ANCHOR = datetime(2011, 8, 1)
 
 @pytest.fixture
 def events_df() -> pl.DataFrame:
-    return pl.DataFrame([
-        ("A", ANCHOR - timedelta(days=90, seconds=1), ["old"]),
-        ("A", ANCHOR - timedelta(days=90), ["boundary", "repeat"]),
-        ("B", ANCHOR, ["simultaneous", "outside"]),
-        ("A", ANCHOR, ["repeat", "last"]),
-        ("A", ANCHOR + timedelta(days=1), ["future"]),
-    ], schema=["customer_id", "event_timestamp", "product_ids"], orient="row")
+    return pl.DataFrame(
+        [
+            ("A", ANCHOR - timedelta(days=90, seconds=1), ["old"]),
+            ("A", ANCHOR - timedelta(days=90), ["boundary", "repeat"]),
+            ("B", ANCHOR, ["simultaneous", "outside"]),
+            ("A", ANCHOR, ["repeat", "last"]),
+            ("A", ANCHOR + timedelta(days=1), ["future"]),
+        ],
+        schema=["customer_id", "event_timestamp", "product_ids"],
+        orient="row",
+    )
 
 
 def test_candidates_and_rankings_respect_anchor(events_df: pl.DataFrame) -> None:
@@ -37,21 +41,42 @@ def test_candidates_and_rankings_respect_anchor(events_df: pl.DataFrame) -> None
     assert index.known_product("simultaneous", ANCHOR)
     assert not index.known_product("future", ANCHOR)
     assert not index.known_product("unknown", ANCHOR)
-    assert candidate_products(history, popularity, CandidateSettings(policy="history_only")) == set(history.frequencies)
-    assert candidate_products(history, popularity, CandidateSettings(policy="recent_only")) == set(popularity.recent)
+    assert candidate_products(history, popularity, CandidateSettings(policy="history_only")) == set(
+        history.frequencies
+    )
+    assert candidate_products(history, popularity, CandidateSettings(policy="recent_only")) == set(
+        popularity.recent
+    )
     assert candidate_products(history, popularity, CandidateSettings()) == set(popularity.lifetime)
     assert rank_products(Baseline.PREVIOUS_BASKET, history, popularity, 4) == ("repeat", "last")
-    assert rank_products(Baseline.PERSONAL_FREQUENCY, history, popularity, 4) == ("repeat", "last", "boundary", "old")
+    assert rank_products(Baseline.PERSONAL_FREQUENCY, history, popularity, 4) == (
+        "repeat",
+        "last",
+        "boundary",
+        "old",
+    )
     assert rank_products(Baseline.PERSONAL_RECENT, history, popularity, 5) == (
-        "repeat", "outside", "last", "simultaneous", "boundary",
+        "repeat",
+        "outside",
+        "last",
+        "simultaneous",
+        "boundary",
     )
 
 
 def test_predictor_history_and_fallback(events_df: pl.DataFrame) -> None:
     predictor = Predictor(EventIndex(events_df, window_days=90, popularity_limit=20), CandidateSettings())
     request = predictor.predict("A", anchor=ANCHOR, top_k=3)
-    assert [recommendation.product_id for recommendation in request.recommendations] == ["repeat", "outside", "last"]
-    assert [recommendation.previously_purchased for recommendation in request.recommendations] == [True, False, True]
+    assert [recommendation.product_id for recommendation in request.recommendations] == [
+        "repeat",
+        "outside",
+        "last",
+    ]
+    assert [recommendation.previously_purchased for recommendation in request.recommendations] == [
+        True,
+        False,
+        True,
+    ]
     fallback = predictor.predict("unseen", anchor=ANCHOR, top_k=3)
     assert fallback.baseline is Baseline.GLOBAL_RECENT and not fallback.has_personal_history
     assert predictor.predict("A").prediction_timestamp == ANCHOR + timedelta(days=1)
@@ -89,12 +114,15 @@ def test_metrics_keep_missed_and_cold_products_in_denominators() -> None:
 
 
 def test_evaluation_uses_only_one_deployment_valid_split(events_df: pl.DataFrame) -> None:
-    contexts_df = pl.DataFrame([
-        ("A", ANCHOR, ["future"], "validation", True),
-        ("A", ANCHOR, ["repeat"], "validation", False),
-        ("A", ANCHOR, ["simultaneous"], "test", True),
-    ], schema=["customer_id", "anchor_timestamp", "target_product_ids", "target_split", "deployment_eligible"],
-        orient="row")
+    contexts_df = pl.DataFrame(
+        [
+            ("A", ANCHOR, ["future"], "validation", True),
+            ("A", ANCHOR, ["repeat"], "validation", False),
+            ("A", ANCHOR, ["simultaneous"], "test", True),
+        ],
+        schema=["customer_id", "anchor_timestamp", "target_product_ids", "target_split", "deployment_eligible"],
+        orient="row",
+    )
     settings = CandidateSettings()
     validation = evaluate_baselines(events_df, contexts_df, settings)
     assert validation["split"] == "validation"

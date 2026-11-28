@@ -38,9 +38,13 @@ def resolve_run(settings: Settings, run_id: str | None = None) -> Path:
 
 def smoke_sample(raw_df: pl.DataFrame, *, customers: int, seed: int) -> pl.DataFrame:
     selected_df = (
-        raw_df.select("customer_id").drop_nulls().unique()
+        raw_df.select("customer_id")
+        .drop_nulls()
+        .unique()
         .with_columns(pl.col("customer_id").hash(seed=seed).alias("_order"))
-        .sort("_order", "customer_id").head(customers).select("customer_id")
+        .sort("_order", "customer_id")
+        .head(customers)
+        .select("customer_id")
     )
     return raw_df.join(selected_df, on="customer_id", how="semi")
 
@@ -51,17 +55,17 @@ def prepare(settings: Settings, *, offline: bool = False) -> Path:
     runs_dir.mkdir(parents=True, exist_ok=True)
     run_id = uuid4().hex
     output_dir = runs_dir / run_id
-    
+
     with TemporaryDirectory(dir=runs_dir, prefix=".pending-") as temporary:
         staging_dir = Path(temporary)
         workbook = ingest(settings, staging_dir, offline=offline)
         LOGGER.info("Cleaning %d transaction lines", workbook.transactions.height)
         cleaned = clean_transactions(workbook.transactions, workbook.rejected)
         clean_df = cleaned.transactions
-        
+
         if settings.run.mode == "smoke":
             clean_df = smoke_sample(clean_df, customers=settings.run.smoke_customers, seed=settings.run.seed)
-            
+
         invoice_items_df = build_invoice_items(clean_df)
         invoices_df = build_invoices(invoice_items_df)
         events_df, event_items_df = build_events(invoices_df, invoice_items_df)
@@ -69,7 +73,8 @@ def prepare(settings: Settings, *, offline: bool = False) -> Path:
         reference_end = feature_reference_end(events_df, settings.temporal)
         snapshots = feature_snapshot(events_df, event_items_df, clean_df, reference_end)
         snapshots["customer_anchor_features"] = customer_anchor_features(
-            events_df, contexts_df.filter(pl.col("target_split") != Split.TEST.value),
+            events_df,
+            contexts_df.filter(pl.col("target_split") != Split.TEST.value),
         )
         frames = {
             "transactions_clean": clean_df,
@@ -81,31 +86,36 @@ def prepare(settings: Settings, *, offline: bool = False) -> Path:
             "contexts": contexts_df,
             **snapshots,
         }
-        
+
         for name, frame in frames.items():
             write_parquet(staging_dir / f"{name}.parquet", frame)
-        
+
         structure = describe_contexts(events_df, event_items_df, contexts_df, settings.temporal)
-        structure.update({
-            "median_invoice_size": invoices_df["invoice_size"].median(),
-            "max_invoice_size": invoices_df["invoice_size"].max(),
-        })
-        
+        structure.update(
+            {
+                "median_invoice_size": invoices_df["invoice_size"].median(),
+                "max_invoice_size": invoices_df["invoice_size"].max(),
+            }
+        )
+
         write_json(staging_dir / "cleaning.json", {**cleaned.audit, "prepared_cleaned_rows": clean_df.height})
         write_json(staging_dir / "structure.json", structure)
-        write_json(staging_dir / "manifest.json", {
-            "schema_version": ARTIFACT_SCHEMA_VERSION,
-            "run_id": run_id,
-            "created_at": datetime.now(UTC).isoformat(),
-            "workbook_sha256": workbook.manifest["workbook_sha256"],
-            "mode": settings.run.mode,
-            "seed": settings.run.seed,
-            "temporal": settings.temporal.model_dump(mode="json"),
-            "feature_reference_end_exclusive": reference_end.isoformat(),
-            "files": {f"{name}.parquet": frame.height for name, frame in frames.items()},
-        })
+        write_json(
+            staging_dir / "manifest.json",
+            {
+                "schema_version": ARTIFACT_SCHEMA_VERSION,
+                "run_id": run_id,
+                "created_at": datetime.now(UTC).isoformat(),
+                "workbook_sha256": workbook.manifest["workbook_sha256"],
+                "mode": settings.run.mode,
+                "seed": settings.run.seed,
+                "temporal": settings.temporal.model_dump(mode="json"),
+                "feature_reference_end_exclusive": reference_end.isoformat(),
+                "files": {f"{name}.parquet": frame.height for name, frame in frames.items()},
+            },
+        )
         staging_dir.replace(output_dir)
-        
+
     write_json(root / "current.json", {"run_id": run_id})
     LOGGER.info("Published dataset run %s", run_id)
     return output_dir

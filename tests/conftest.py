@@ -21,7 +21,9 @@ def settings(tmp_path: Path) -> Settings:
             artifact_dir=tmp_path / "artifacts",
         ),
         temporal=Temporal(
-            train_cutoff=datetime(2011, 8, 1), selection_cutoff=datetime(2011, 10, 1), feature_reference_days=90,
+            train_cutoff=datetime(2011, 8, 1),
+            selection_cutoff=datetime(2011, 10, 1),
+            feature_reference_days=90,
         ),
         candidates=CandidateSettings(popularity_limit=20, top_k=(1, 3, 10)),
         run=RunSettings(polars_threads=2),
@@ -49,22 +51,26 @@ def write_workbook() -> Callable[[Path, list[list[tuple[object, ...]]]], Path]:
 
 @pytest.fixture
 def fixture_workbook(
-    settings: Settings, write_workbook: Callable[[Path, list[list[tuple[object, ...]]]], Path],
+    settings: Settings,
+    write_workbook: Callable[[Path, list[list[tuple[object, ...]]]], Path],
 ) -> Path:
-    return write_workbook(settings.paths.workbook, [
+    return write_workbook(
+        settings.paths.workbook,
         [
-            ("A1", "10001", "Old description", 2, datetime(2010, 12, 1, 10), 1.5, "00001", "UK"),
-            ("A1", "10001", "Old description", 2, datetime(2010, 12, 1, 10), 1.5, "00001", "UK"),
-            ("A2", "10002", "Train item", 1, datetime(2011, 7, 31, 10), 2, "00001", "UK"),
+            [
+                ("A1", "10001", "Old description", 2, datetime(2010, 12, 1, 10), 1.5, "00001", "UK"),
+                ("A1", "10001", "Old description", 2, datetime(2010, 12, 1, 10), 1.5, "00001", "UK"),
+                ("A2", "10002", "Train item", 1, datetime(2011, 7, 31, 10), 2, "00001", "UK"),
+            ],
+            [
+                ("A1", "10001", "Old description", 2, datetime(2010, 12, 1, 10), 1.5, "00001", "UK"),
+                ("A3", "10001", "New description", 1, datetime(2011, 8, 1), 2, "00001", "UK"),
+                ("A4", "10003", "Tied invoice", 1, datetime(2011, 8, 1), 2, "00001", "UK"),
+                ("A5", "10004", "Validation product", 1, datetime(2011, 8, 5), 2, "00001", "UK"),
+                ("A6", "10002", "Train item", 1, datetime(2011, 10, 1), 2, "00001", "UK"),
+                ("A7", "10004", "Validation product", 1, datetime(2011, 10, 4), 2, "00001", "UK"),
+                ("B1", "10005", "Other customer's tied product", 1, datetime(2011, 8, 1), 2, 2.0, "UK"),
+                ("B2", "10006", "Future item", 1, datetime(2011, 10, 9), 2, 2.0, "UK"),
+            ],
         ],
-        [
-            ("A1", "10001", "Old description", 2, datetime(2010, 12, 1, 10), 1.5, "00001", "UK"),
-            ("A3", "10001", "New description", 1, datetime(2011, 8, 1), 2, "00001", "UK"),
-            ("A4", "10003", "Tied invoice", 1, datetime(2011, 8, 1), 2, "00001", "UK"),
-            ("A5", "10004", "Validation product", 1, datetime(2011, 8, 5), 2, "00001", "UK"),
-            ("A6", "10002", "Train item", 1, datetime(2011, 10, 1), 2, "00001", "UK"),
-            ("A7", "10004", "Validation product", 1, datetime(2011, 10, 4), 2, "00001", "UK"),
-            ("B1", "10005", "Other customer's tied product", 1, datetime(2011, 8, 1), 2, 2.0, "UK"),
-            ("B2", "10006", "Future item", 1, datetime(2011, 10, 9), 2, 2.0, "UK"),
-        ],
-    ])
+    )

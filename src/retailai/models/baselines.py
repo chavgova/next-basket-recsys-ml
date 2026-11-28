@@ -13,7 +13,12 @@ class Baseline(StrEnum):
 
 
 def rank_products(
-    rule: Baseline, history: History, popularity: Popularity, top_k: int, *, allowed: set[str] | None = None,
+    rule: Baseline,
+    history: History,
+    popularity: Popularity,
+    top_k: int,
+    *,
+    allowed: set[str] | None = None,
 ) -> tuple[str, ...]:
     if rule in (Baseline.GLOBAL_LIFETIME, Baseline.GLOBAL_RECENT):
         candidates = popularity.lifetime if rule is Baseline.GLOBAL_LIFETIME else popularity.recent
@@ -21,12 +26,17 @@ def rank_products(
 
     history_products = tuple(sku for sku in history.frequencies if allowed is None or sku in allowed)
     if rule is Baseline.PREVIOUS_BASKET:
-        return tuple(nsmallest(
-            top_k, (sku for sku in history.previous_basket if allowed is None or sku in allowed),
-            key=lambda sku: (-history.frequencies[sku], sku),
-        ))
+        return tuple(
+            nsmallest(
+                top_k,
+                (sku for sku in history.previous_basket if allowed is None or sku in allowed),
+                key=lambda sku: (-history.frequencies[sku], sku),
+            )
+        )
     personally_ranked = nsmallest(
-        top_k, history_products, key=lambda sku: (-history.frequencies[sku], -history.last_purchase[sku], sku),
+        top_k,
+        history_products,
+        key=lambda sku: (-history.frequencies[sku], -history.last_purchase[sku], sku),
     )
     if rule is Baseline.PERSONAL_FREQUENCY:
         return tuple(personally_ranked)

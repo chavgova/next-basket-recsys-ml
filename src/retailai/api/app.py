@@ -48,17 +48,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             override = os.environ.get("RETAILAI_OVERRIDE")
             active = settings or load_settings(
-                Path(os.environ.get("RETAILAI_CONFIG", "configs/base.yaml")), Path(override) if override else None)
+                Path(os.environ.get("RETAILAI_CONFIG", "configs/base.yaml")), Path(override) if override else None
+            )
             configure_resources(active)
             run_path = resolve_run(active, os.environ.get("RETAILAI_RUN_ID"))
             predictor = Predictor.from_events(pl.read_parquet(run_path / "events.parquet"), active.candidates)
-            
+
             if predictor.index.latest_timestamp is None:
                 raise ValueError("Dataset version contains no shopping events")
-            
+
             application.state.predictor = predictor
             application.state.dataset_run_id = run_path.name
-            
+
         except (OSError, ValueError, pl.exceptions.PolarsError):
             LOGGER.exception("RetailAI artifacts could not be loaded")
         yield
@@ -78,17 +79,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.post("/predict")
     def predict(request: PredictionRequest) -> PredictionResponse:
         predictor = cast(Predictor | None, application.state.predictor)
-        
+
         if predictor is None:
             raise HTTPException(status_code=503, detail="Prediction artifacts are unavailable")
         try:
             prediction = predictor.predict(
-                request.customer_id, anchor=request.anchor_timestamp, top_k=request.top_k, rule=request.baseline,
+                request.customer_id,
+                anchor=request.anchor_timestamp,
+                top_k=request.top_k,
+                rule=request.baseline,
             )
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        
-        return PredictionResponse.model_validate({"dataset_run_id": application.state.dataset_run_id, **asdict(prediction)})
+
+        return PredictionResponse.model_validate(
+            {"dataset_run_id": application.state.dataset_run_id, **asdict(prediction)}
+        )
 
     return application
 

@@ -13,7 +13,10 @@ BATCH_FIXTURE = Path(__file__).parents[1] / "fixtures" / "batch_requests.csv"
 
 
 def test_workbook_to_cli_batch_and_http(
-    settings: Settings, fixture_workbook: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    settings: Settings,
+    fixture_workbook: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert fixture_workbook == settings.paths.workbook
     config = tmp_path / "configs" / "base.yaml"
@@ -52,9 +55,14 @@ def test_workbook_to_cli_batch_and_http(
     with TestClient(create_app(settings)) as client:
         assert client.get("/ready").json() == {"status": "ready", "dataset_run_id": run_id}
         for prediction in batch_df.iter_rows(named=True):
-            response = client.post("/predict", json={
-                "customer_id": prediction["customer_id"], "anchor_timestamp": "2011-08-01T00:00:00", "top_k": 3,
-            })
+            response = client.post(
+                "/predict",
+                json={
+                    "customer_id": prediction["customer_id"],
+                    "anchor_timestamp": "2011-08-01T00:00:00",
+                    "top_k": 3,
+                },
+            )
             assert response.status_code == 200
             api_prediction = response.json()
             assert api_prediction["dataset_run_id"] == run_id

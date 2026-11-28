@@ -14,16 +14,29 @@ PREDICTION_SCHEMA = {
     "prediction_timestamp": TIMESTAMP_DTYPE,
     "baseline": pl.String(),
     "has_personal_history": pl.Boolean(),
-    "recommendations": pl.List(pl.Struct({
-        "product_id": pl.String(), "rank": pl.UInt32(), "previously_purchased": pl.Boolean(),
-    })),
+    "recommendations": pl.List(
+        pl.Struct(
+            {
+                "product_id": pl.String(),
+                "rank": pl.UInt32(),
+                "previously_purchased": pl.Boolean(),
+            }
+        )
+    ),
 }
 
 
 def predict_batch(
-    predictor: Predictor, requests_path: Path, output_path: Path, *, top_k: int | None, rule: Baseline,
+    predictor: Predictor,
+    requests_path: Path,
+    output_path: Path,
+    *,
+    top_k: int | None,
+    rule: Baseline,
 ) -> None:
-    requests_df = pl.read_csv(requests_path, schema_overrides={"customer_id": pl.String, "anchor_timestamp": pl.String})
+    requests_df = pl.read_csv(
+        requests_path, schema_overrides={"customer_id": pl.String, "anchor_timestamp": pl.String}
+    )
     if "customer_id" not in requests_df.columns:
         raise ValueError("Batch requests require a customer_id column")
     if "anchor_timestamp" not in requests_df.columns:

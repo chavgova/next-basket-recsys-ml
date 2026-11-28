@@ -5,15 +5,19 @@ import polars as pl
 
 def product_features(items_df: pl.DataFrame, lines_df: pl.DataFrame, as_of: datetime) -> pl.DataFrame:
     descriptions_df = (
-        lines_df.drop_nulls("description").group_by("product_id", "description").len()
+        lines_df.drop_nulls("description")
+        .group_by("product_id", "description")
+        .len()
         .sort(["product_id", "len", "description"], descending=[False, True, False])
-        .group_by("product_id").agg(
+        .group_by("product_id")
+        .agg(
             pl.col("description").first().alias("canonical_description"),
             pl.len().alias("description_variants"),
         )
     )
     return (
-        items_df.group_by("product_id").agg(
+        items_df.group_by("product_id")
+        .agg(
             pl.col("event_timestamp").min().alias("first_event"),
             pl.col("event_timestamp").max().alias("last_event"),
             pl.len().alias("purchase_events"),

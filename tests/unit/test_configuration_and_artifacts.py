@@ -12,7 +12,9 @@ from retailai.config import CandidateSettings, Settings, Temporal, configure_res
 from retailai.data.pipeline import prepare, resolve_run, smoke_sample
 
 
-def test_yaml_override_and_relative_paths(settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_yaml_override_and_relative_paths(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     configs = tmp_path / "configs"
     configs.mkdir()
     base = configs / "base.yaml"

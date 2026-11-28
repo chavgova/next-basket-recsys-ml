@@ -15,7 +15,7 @@ from retailai.evaluation.reporting import evaluate_baselines
 from retailai.models.baselines import Baseline
 from retailai.serving.batch import predict_batch
 from retailai.serving.predictor import Predictor
-    
+
 DEFAULT_CONFIG = Path("configs/base.yaml")
 
 
@@ -65,25 +65,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             run_path = resolve_run(settings, args.run_id)
             events_df = pl.read_parquet(run_path / "events.parquet")
-            
+
             if args.command == "predict-batch":
                 predict_batch(
-                    Predictor.from_events(events_df, settings.candidates), args.requests, args.output,
-                    top_k=args.top_k, rule=Baseline(args.baseline),
+                    Predictor.from_events(events_df, settings.candidates),
+                    args.requests,
+                    args.output,
+                    top_k=args.top_k,
+                    rule=Baseline(args.baseline),
                 )
                 print(args.output)
             else:
                 evaluation = evaluate_baselines(
-                    events_df, pl.read_parquet(run_path / "contexts.parquet"),
-                    settings.candidates, unlock_test=args.command == "evaluate-test",
+                    events_df,
+                    pl.read_parquet(run_path / "contexts.parquet"),
+                    settings.candidates,
+                    unlock_test=args.command == "evaluate-test",
                 )
                 report_path = settings.paths.artifact_dir / run_path.name / f"{evaluation['split']}_baselines.json"
                 write_json(report_path, {"dataset_run_id": run_path.name, **evaluation})
                 print(report_path)
-    
+
     except (OSError, ValueError, pl.exceptions.PolarsError) as error:
         parser.exit(1, f"retailai: {error}\n")
-    
+
     return 0
 
 

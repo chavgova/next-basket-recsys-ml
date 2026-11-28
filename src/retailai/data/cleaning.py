@@ -23,7 +23,8 @@ def remove_sheet_overlap(transactions_df: pl.DataFrame) -> pl.DataFrame:
     return (
         transactions_df.sort(*SOURCE_KEY)
         .with_columns(pl.col("source_row").cum_count().over(*BUSINESS_COLUMNS, "source_sheet").alias("_copy"))
-        .unique([*BUSINESS_COLUMNS, "_copy"], keep="first").drop("_copy")
+        .unique([*BUSINESS_COLUMNS, "_copy"], keep="first")
+        .drop("_copy")
     )
 
 
@@ -35,23 +36,34 @@ def clean_transactions(raw_df: pl.DataFrame, parse_rejects_df: pl.DataFrame) -> 
         pl.col("invoice_id").str.starts_with("C").fill_null(False).sum().alias("cancellations"),
         (pl.col("quantity") < 0).fill_null(False).sum().alias("negative_quantities"),
         (pl.col("invoice_id").str.starts_with("C").fill_null(False) | (pl.col("quantity") < 0).fill_null(False))
-        .sum().alias("return_or_cancel"),
+        .sum()
+        .alias("return_or_cancel"),
     ).row(0, named=True)
     raw_duplicate_groups = (
-        raw_df.group_by(BUSINESS_COLUMNS).agg(pl.col("source_sheet").n_unique().alias("sheets"))
-        .filter(pl.col("sheets") > 1).height
+        raw_df.group_by(BUSINESS_COLUMNS)
+        .agg(pl.col("source_sheet").n_unique().alias("sheets"))
+        .filter(pl.col("sheets") > 1)
+        .height
     )
     transactions_df = raw_df.join(parse_rejects_df.select(*SOURCE_KEY), on=SOURCE_KEY, how="anti")
-    rejected_frames = [parse_rejects_df.select(*SOURCE_KEY, "reasons").explode("reasons").rename({"reasons": "reason"})]
+    rejected_frames = [
+        parse_rejects_df.select(*SOURCE_KEY, "reasons").explode("reasons").rename({"reasons": "reason"})
+    ]
     removed = {"parse_rejected_rows": raw_df.height - transactions_df.height}
     rules = (
         ("missing_required_field", pl.any_horizontal(pl.col(KEY_COLUMNS).is_null())),
-        ("cancellation_or_negative_quantity", pl.col("invoice_id").str.starts_with("C") | (pl.col("quantity") < 0)),
+        (
+            "cancellation_or_negative_quantity",
+            pl.col("invoice_id").str.starts_with("C") | (pl.col("quantity") < 0),
+        ),
         ("nonpositive_or_missing_quantity", pl.col("quantity").is_null() | (pl.col("quantity") <= 0)),
         ("invalid_price", (~pl.col("unit_price").is_finite() | (pl.col("unit_price") <= 0)).fill_null(True)),
         (
             "non_merchandise",
-            ~(pl.col("product_id").str.contains(MERCHANDISE_PATTERN) | pl.col("product_id").is_in(MERCHANDISE_EXCEPTIONS)),
+            ~(
+                pl.col("product_id").str.contains(MERCHANDISE_PATTERN)
+                | pl.col("product_id").is_in(MERCHANDISE_EXCEPTIONS)
+            ),
         ),
     )
     for reason, invalid in rules:
@@ -69,13 +81,16 @@ def clean_transactions(raw_df: pl.DataFrame, parse_rejects_df: pl.DataFrame) -> 
 
     invoice_times_df = invoice_times(dedup_df)
     checked_df = dedup_df.join(
-        invoice_times_df.select("invoice_id", "invoice_completed_at", "invalid_invoice"), on="invoice_id", validate="m:1",
+        invoice_times_df.select("invoice_id", "invoice_completed_at", "invalid_invoice"),
+        on="invoice_id",
+        validate="m:1",
     )
     quarantined_df = checked_df.filter(pl.col("invalid_invoice"))
     removed["inconsistent_invoice"] = quarantined_df.height
     rejected_frames.append(quarantined_df.select(*SOURCE_KEY, pl.lit("inconsistent_invoice").alias("reason")))
     clean_df = (
-        checked_df.filter(~pl.col("invalid_invoice")).drop("invalid_invoice")
+        checked_df.filter(~pl.col("invalid_invoice"))
+        .drop("invalid_invoice")
         .with_columns((pl.col("unit_price") * pl.col("quantity")).alias("line_sales"))
         .sort("invoice_completed_at", "invoice_id", *SOURCE_KEY)
     )
@@ -87,7 +102,9 @@ def clean_transactions(raw_df: pl.DataFrame, parse_rejects_df: pl.DataFrame) -> 
         "removed_by_reason": removed,
         "cleaned_rows": clean_df.height,
         "within_sheet_repeats_preserved_before_invoice_validation": dedup_df.height - legacy_dedup_rows,
-        "short_span_invoices_retained": invoice_times_df.filter(~pl.col("invalid_invoice") & (pl.col("span_us") > 0)).height,
+        "short_span_invoices_retained": invoice_times_df.filter(
+            ~pl.col("invalid_invoice") & (pl.col("span_us") > 0)
+        ).height,
         "quarantined_invoices": invoice_times_df["invalid_invoice"].sum(),
         "valid_invoices": clean_df["invoice_id"].n_unique(),
         "customers": clean_df["customer_id"].n_unique(),

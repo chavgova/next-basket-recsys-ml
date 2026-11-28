@@ -30,7 +30,9 @@ def atomic_output(path: Path) -> Iterator[Path]:
 
 def write_json(path: Path, payload: object) -> None:
     with atomic_output(path) as temporary_path:
-        temporary_path.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str, allow_nan=False) + "\n")
+        temporary_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True, default=str, allow_nan=False) + "\n"
+        )
 
 
 def read_json(path: Path) -> dict[str, Any]:

@@ -8,7 +8,10 @@ from retailai.features.product import product_features
 
 
 def feature_snapshot(
-    events_df: pl.DataFrame, event_items_df: pl.DataFrame, clean_df: pl.DataFrame, cutoff: datetime,
+    events_df: pl.DataFrame,
+    event_items_df: pl.DataFrame,
+    clean_df: pl.DataFrame,
+    cutoff: datetime,
 ) -> dict[str, pl.DataFrame]:
     events_before_df = events_df.filter(pl.col("event_timestamp") < cutoff)
     items_before_df = event_items_df.filter(pl.col("event_timestamp") < cutoff)

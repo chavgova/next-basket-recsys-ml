@@ -21,11 +21,20 @@ TIMESTAMP_CONVENTION = "Naive workbook wall time; no UTC conversion"
 TIMESTAMP_DTYPE = pl.Datetime("us")
 EVENT_KEY = ("customer_id", "event_timestamp")
 
-RAW_SCHEMA = pl.Schema({
-    "invoice_id": pl.String(), "product_id": pl.String(), "description": pl.String(), "quantity": pl.Int64(),
-    "invoice_timestamp": TIMESTAMP_DTYPE, "unit_price": pl.Float64(), "customer_id": pl.String(), "country": pl.String(),
-    "source_sheet": pl.String(), "source_row": pl.UInt32(),
-})
+RAW_SCHEMA = pl.Schema(
+    {
+        "invoice_id": pl.String(),
+        "product_id": pl.String(),
+        "description": pl.String(),
+        "quantity": pl.Int64(),
+        "invoice_timestamp": TIMESTAMP_DTYPE,
+        "unit_price": pl.Float64(),
+        "customer_id": pl.String(),
+        "country": pl.String(),
+        "source_sheet": pl.String(),
+        "source_row": pl.UInt32(),
+    }
+)
 
 
 class Split(StrEnum):
