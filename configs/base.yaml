@@ -1,0 +1,21 @@
+paths:
+  workbook: data/online_retail_II.xlsx
+  dataset_dir: data/processed
+  artifact_dir: artifacts
+temporal:
+  train_cutoff: 2011-08-01T00:00:00
+  selection_cutoff: 2011-10-01T00:00:00
+  feature_reference_days: 90
+candidates:
+  policy: history_and_recent
+  popularity_window_days: 90
+  popularity_limit: 100
+  top_k: [5, 10, 20]
+run:
+  mode: full
+  seed: 42
+  polars_threads: 4
+  smoke_customers: 200
+  download_timeout_seconds: 30
+  download_attempts: 3
+  logging_level: INFO

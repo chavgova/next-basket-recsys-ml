@@ -1,0 +1,6 @@
+paths:
+  dataset_dir: data/processed/development
+  artifact_dir: artifacts/development
+run:
+  mode: smoke
+  logging_level: DEBUG
