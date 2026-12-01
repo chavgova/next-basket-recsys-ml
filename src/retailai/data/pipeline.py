@@ -17,7 +17,8 @@ from retailai.data.ingestion import ingest
 from retailai.data.invoices import build_invoice_items, build_invoices
 from retailai.evaluation.reporting import describe_contexts
 from retailai.features.customer import customer_anchor_features
-from retailai.features.pipeline import feature_snapshot
+from retailai.features.minilm import MiniLM
+from retailai.features.pipeline import feature_snapshot, fit_feature_clusters
 
 LOGGER = logging.getLogger(__name__)
 
@@ -71,10 +72,24 @@ def prepare(settings: Settings, *, offline: bool = False) -> Path:
         events_df, event_items_df = build_events(invoices_df, invoice_items_df)
         contexts_df = build_contexts(events_df, settings.temporal)
         reference_end = feature_reference_end(events_df, settings.temporal)
-        snapshots = feature_snapshot(events_df, event_items_df, clean_df, reference_end)
+        clusters = None
+        embed = None
+        if settings.features.clustering_enabled:
+            embed = MiniLM(
+                settings.features.minilm_cache_dir or root / "minilm",
+                offline=offline,
+                threads=settings.run.polars_threads,
+            )
+            clusters = fit_feature_clusters(events_df, event_items_df, clean_df, reference_end, settings, embed)
+            write_json(staging_dir / "feature_clusters.json", clusters.model_dump(mode="json"))
+        snapshots = feature_snapshot(
+            events_df, event_items_df, clean_df, reference_end, clusters=clusters, embed=embed
+        )
         snapshots["customer_anchor_features"] = customer_anchor_features(
             events_df,
             contexts_df.filter(pl.col("target_split") != Split.TEST.value),
+            cluster_model=clusters.customer if clusters else None,
+            cluster_window_days=settings.temporal.feature_reference_days,
         )
         frames = {
             "transactions_clean": clean_df,
@@ -111,6 +126,7 @@ def prepare(settings: Settings, *, offline: bool = False) -> Path:
                 "seed": settings.run.seed,
                 "temporal": settings.temporal.model_dump(mode="json"),
                 "feature_reference_end_exclusive": reference_end.isoformat(),
+                "feature_clusters": "feature_clusters.json" if clusters else None,
                 "files": {f"{name}.parquet": frame.height for name, frame in frames.items()},
             },
         )

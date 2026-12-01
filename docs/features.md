@@ -29,3 +29,11 @@
 | Temporal | `anchor_weekday` | ISO day of week of the anchor event, with Monday = 1 and Sunday = 7. |
 | Temporal | `anchor_hour` | Hour of anchor event |
 
+
+## Customer and product clustering
+
+| Feature function | Model input | Output |
+| --- | --- | --- |
+| `feature_customer_type_clustering` | Rolling reference-length histories, with five `log1p` transforms, median imputation, and standardization | 5 centroid distances by default |
+| `feature_product_semantic_clustering` | Unique canonical product names encoded by the frozen original MiniLM checkpoint | 40 centroid distances by default |
+

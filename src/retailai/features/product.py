@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta
 
+import numpy as np
 import polars as pl
 
+from retailai.features.clustering import ClusterTransform, Embedder
 from retailai.features.temporal import elapsed_days
 
 
@@ -35,9 +37,41 @@ def feature_product_last_price() -> pl.Expr:
     )
 
 
-def calculate_product_features(items_df: pl.DataFrame, lines_df: pl.DataFrame, as_of: datetime) -> pl.DataFrame:
+def normalized_product_names(features_df: pl.DataFrame) -> list[str]:
+    return [" ".join(name.lower().split()) if name else "" for name in features_df["canonical_description"]]
+
+
+def feature_product_semantic_clustering(
+    features_df: pl.DataFrame,
+    model: ClusterTransform,
+    embed: Embedder,
+    as_of: datetime,
+) -> list[pl.Series]:
+    # using semantic representaions of the product names to cluster them into k=40 types 
+    descriptions = normalized_product_names(features_df)
+    names = sorted({name for name in descriptions if name}) if as_of >= model.fitted_until else []
+    vectors = dict(zip(names, embed(names), strict=True)) if names else {}
+    eligible = np.asarray([name in vectors for name in descriptions], dtype=np.bool_)
+    values = np.zeros((len(descriptions), len(model.feature_order)))
+    
+    if eligible.any():
+        values[eligible] = [vectors[name] for name in descriptions if name in vectors]
+    
+    return model.transform(values, eligible, "product_semantic_cluster")
+
+
+def calculate_product_features(
+    items_df: pl.DataFrame,
+    lines_df: pl.DataFrame,
+    as_of: datetime,
+    *,
+    cluster_model: ClusterTransform | None = None,
+    embed: Embedder | None = None,
+) -> pl.DataFrame:
+    
     items_df = items_df.filter(pl.col("event_timestamp") <= as_of)
     lines_df = lines_df.filter(pl.col("invoice_completed_at") <= as_of)
+    
     descriptions_df = (
         lines_df.drop_nulls("description")
         .group_by("product_id", "description")
@@ -46,8 +80,9 @@ def calculate_product_features(items_df: pl.DataFrame, lines_df: pl.DataFrame, a
         .group_by("product_id")
         .agg(pl.col("description").first().alias("canonical_description"), pl.len().alias("description_variants"))
     )
+    
     prices_df = lines_df.group_by("product_id").agg(feature_product_last_price())
-    return (
+    features_df = (
         items_df.group_by("product_id")
         .agg(
             pl.col("event_timestamp").min().alias("first_event"),
@@ -69,6 +104,14 @@ def calculate_product_features(items_df: pl.DataFrame, lines_df: pl.DataFrame, a
         )
         .sort("product_id")
     )
+
+    if cluster_model is not None:
+        if embed is None:
+            raise ValueError("A MiniLM encoder is required for product clustering")
+        features_df = features_df.with_columns(
+            *feature_product_semantic_clustering(features_df, cluster_model, embed, as_of),
+        )
+    return features_df
 
 
 product_features = calculate_product_features

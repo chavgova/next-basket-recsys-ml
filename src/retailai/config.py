@@ -56,11 +56,19 @@ class RunSettings(SettingsModel):
     logging_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
+class FeatureSettings(SettingsModel):
+    clustering_enabled: bool = False
+    customer_clusters_k: int = Field(default=5, ge=2)
+    product_semantic_clusters_k: int = Field(default=40, ge=2)
+    minilm_cache_dir: Path | None = None
+
+
 class Settings(SettingsModel):
     paths: Paths
     temporal: Temporal
     candidates: CandidateSettings = CandidateSettings()
     run: RunSettings = RunSettings()
+    features: FeatureSettings = FeatureSettings()
 
 
 def read_yaml(path: Path) -> dict[str, object]:
@@ -81,7 +89,12 @@ def load_settings(base: Path, override: Path | None = None) -> Settings:
             config[section] = previous | value if isinstance(value, dict) and isinstance(previous, dict) else value
     settings = Settings.model_validate(config)
     paths = {key: (base.parent.parent / value).resolve() for key, value in settings.paths}
-    return settings.model_copy(update={"paths": Paths.model_validate(paths)})
+    features = settings.features
+    if features.minilm_cache_dir is not None:
+        features = features.model_copy(
+            update={"minilm_cache_dir": (base.parent.parent / features.minilm_cache_dir).resolve()}
+        )
+    return settings.model_copy(update={"paths": Paths.model_validate(paths), "features": features})
 
 
 def configure_resources(settings: Settings) -> None:

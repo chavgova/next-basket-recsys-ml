@@ -8,7 +8,7 @@ Run these commands from the repository root with Python 3.12 and uv.
 
 ```sh
 uv sync --locked --extra api
-uv run retailai prepare --offline
+uv run retailai prepare
 uv run retailai evaluate
 uv run --extra api uvicorn retailai.api.app:app
 ```
@@ -21,6 +21,8 @@ curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
   -d '{"customer_id":"17850","top_k":10}'
 uv run retailai predict-batch tests/fixtures/batch_requests.csv artifacts/predictions.parquet --top-k 5
 ```
+
+Data preparation caches the pinned CPU MiniLM export on its first run. Subsequent runs can use `prepare --offline` once the workbook and model are cached. 
 
 The batch CSV accepts `customer_id` and an optional `anchor_timestamp` in ISO format. HTTP uses the same fields and defaults to the customer's last checkout. `retailai ingest` writes standardized raw Parquet independently. Select a prepared version with `--run-id` or, for HTTP, `RETAILAI_RUN_ID`.
 

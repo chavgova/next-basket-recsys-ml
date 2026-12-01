@@ -6,3 +6,5 @@ run:
   polars_threads: 2
   smoke_customers: 20
   logging_level: WARNING
+features:
+  clustering_enabled: false

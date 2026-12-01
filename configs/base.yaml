@@ -13,9 +13,13 @@ candidates:
   top_k: [5, 10, 20]
 run:
   mode: full
-  seed: 42
+  seed: 88
   polars_threads: 4
   smoke_customers: 200
   download_timeout_seconds: 30
   download_attempts: 3
   logging_level: INFO
+features:
+  clustering_enabled: true
+  customer_clusters_k: 5
+  product_semantic_clusters_k: 40
