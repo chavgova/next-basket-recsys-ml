@@ -1,5 +1,6 @@
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -30,7 +31,7 @@ class Popularity:
 
 
 class EventIndex:
-    def __init__(self, events_df: pl.DataFrame, *, window_days: int, popularity_limit: int) -> None:
+    def __init__(self, events_df: pl.DataFrame, *, window_days: int, popularity_limit: int = 100) -> None:
         self.window = timedelta(days=window_days)
         self.popularity_limit = popularity_limit
         self.customer_events: dict[str, list[PurchaseEvent]] = defaultdict(list)
@@ -51,13 +52,16 @@ class EventIndex:
         events = self.customer_events.get(customer_id)
         return events[-1].timestamp if events else None
 
-    def history(self, customer_id: str, anchor: datetime) -> History:
+    def events_through(self, customer_id: str, anchor: datetime) -> list[PurchaseEvent]:
         events = self.customer_events.get(customer_id, [])
         eligible = bisect_right(events, anchor, key=attrgetter("timestamp"))
+        return events[:eligible]
+
+    def history(self, customer_id: str, anchor: datetime) -> History:
         frequencies: Counter[str] = Counter()
         last_purchase: dict[str, int] = {}
         previous_basket: tuple[str, ...] = ()
-        for event_number, event in enumerate(events[:eligible], start=1):
+        for event_number, event in enumerate(self.events_through(customer_id, anchor), start=1):
             frequencies.update(event.product_ids)
             last_purchase.update(dict.fromkeys(event.product_ids, event_number))
             previous_basket = event.product_ids
@@ -72,18 +76,25 @@ class EventIndex:
         timestamps = self.product_times.get(product_id)
         return bool(timestamps and timestamps[0] <= anchor)
 
-    def _popularity(self, anchor: datetime) -> Popularity:
+    def _product_counts(self, anchor: datetime) -> Iterator[tuple[str, int, int]]:
         earliest = anchor - self.window
-        lifetime_counts: dict[str, int] = {}
-        recent_counts: dict[str, int] = {}
         # Include the whole timestamp group, even for the anchor customer's first checkout.
         for product_id, timestamps in self.product_times.items():
             lifetime = bisect_right(timestamps, anchor)
             if lifetime:
-                lifetime_counts[product_id] = lifetime
                 recent = lifetime - bisect_left(timestamps, earliest, hi=lifetime)
-                if recent:
-                    recent_counts[product_id] = recent
+                yield product_id, lifetime, recent
+
+    def recent_product_counts(self, anchor: datetime) -> dict[str, int]:
+        return {product_id: recent for product_id, _, recent in self._product_counts(anchor) if recent}
+
+    def _popularity(self, anchor: datetime) -> Popularity:
+        lifetime_counts: dict[str, int] = {}
+        recent_counts: dict[str, int] = {}
+        for product_id, lifetime, recent in self._product_counts(anchor):
+            lifetime_counts[product_id] = lifetime
+            if recent:
+                recent_counts[product_id] = recent
         lifetime_top = nsmallest(
             self.popularity_limit, lifetime_counts, key=lambda sku: (-lifetime_counts[sku], sku)
         )

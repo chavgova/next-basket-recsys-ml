@@ -47,17 +47,34 @@ def feature_product_semantic_clustering(
     embed: Embedder,
     as_of: datetime,
 ) -> list[pl.Series]:
-    # using semantic representaions of the product names to cluster them into k=40 types 
+    # using semantic representaions of the product names to cluster them into k=40 types
     descriptions = normalized_product_names(features_df)
     names = sorted({name for name in descriptions if name}) if as_of >= model.fitted_until else []
     vectors = dict(zip(names, embed(names), strict=True)) if names else {}
     eligible = np.asarray([name in vectors for name in descriptions], dtype=np.bool_)
     values = np.zeros((len(descriptions), len(model.feature_order)))
-    
+
     if eligible.any():
         values[eligible] = [vectors[name] for name in descriptions if name in vectors]
-    
+
     return model.transform(values, eligible, "product_semantic_cluster")
+
+
+def product_categories(products_df: pl.DataFrame) -> dict[str, int]:
+    # Category from the nearest centroid
+    columns = [name for name in products_df.columns if name.startswith("product_semantic_cluster_distance_")]
+    if not columns:
+        return {}
+
+    distances = products_df.select(columns).to_numpy()
+    known = np.isfinite(distances).any(axis=1)
+    nearest = np.where(np.isfinite(distances), distances, np.inf).argmin(axis=1)
+
+    return {
+        sku: int(columns[index].rsplit("_", 1)[1])
+        for sku, index, available in zip(products_df["product_id"], nearest, known, strict=True)
+        if available
+    }
 
 
 def calculate_product_features(
@@ -68,10 +85,10 @@ def calculate_product_features(
     cluster_model: ClusterTransform | None = None,
     embed: Embedder | None = None,
 ) -> pl.DataFrame:
-    
+
     items_df = items_df.filter(pl.col("event_timestamp") <= as_of)
     lines_df = lines_df.filter(pl.col("invoice_completed_at") <= as_of)
-    
+
     descriptions_df = (
         lines_df.drop_nulls("description")
         .group_by("product_id", "description")
@@ -80,7 +97,7 @@ def calculate_product_features(
         .group_by("product_id")
         .agg(pl.col("description").first().alias("canonical_description"), pl.len().alias("description_variants"))
     )
-    
+
     prices_df = lines_df.group_by("product_id").agg(feature_product_last_price())
     features_df = (
         items_df.group_by("product_id")
@@ -112,6 +129,3 @@ def calculate_product_features(
             *feature_product_semantic_clustering(features_df, cluster_model, embed, as_of),
         )
     return features_df
-
-
-product_features = calculate_product_features

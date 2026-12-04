@@ -52,6 +52,67 @@ def feature_reorder_interval_available() -> pl.Expr:
     return (pl.col("customer_product_event_count") >= 2).alias("reorder_interval_available")
 
 
+def build_interaction_history(events_df: pl.DataFrame, items_df: pl.DataFrame) -> pl.DataFrame:
+    event_numbers_df = events_df.select(*EVENT_KEY).with_columns(
+        pl.col("event_timestamp")
+        .cum_count()
+        .over("customer_id", order_by="event_timestamp")
+        .cast(pl.Int64)
+        .alias("_event_number")
+    )
+    return (
+        items_df.select(*EVENT_KEY, "product_id")
+        .join(event_numbers_df, on=EVENT_KEY, validate="m:1")
+        .sort("event_timestamp")
+        .with_columns(
+            pl.col("event_timestamp").cum_count().over(*PAIR_KEY).alias("customer_product_event_count"),
+            pl.col("event_timestamp").first().over(*PAIR_KEY).alias("first_purchase"),
+            pl.col("_event_number").shift(1).over(*PAIR_KEY).alias("_previous_1"),
+            pl.col("_event_number").shift(2).over(*PAIR_KEY).alias("_previous_2"),
+        )
+        .rename({"event_timestamp": "last_purchase"})
+    )
+
+
+def attach_interaction_features(
+    pairs_df: pl.DataFrame,
+    history_df: pl.DataFrame,
+) -> pl.DataFrame:
+    anchor_event = pl.col("history_event_count").cast(pl.Int64)
+    count = pl.col("customer_product_event_count")
+    recent_positions = ("_event_number", "_previous_1", "_previous_2")
+    # Use the latest interaction at or before checkout.
+    return (
+        pairs_df.sort("anchor_timestamp")
+        .join_asof(
+            history_df,
+            left_on="anchor_timestamp",
+            right_on="last_purchase",
+            by=list(PAIR_KEY),
+            strategy="backward",
+            check_sortedness=False,
+        )
+        .with_columns(count.fill_null(0))
+        .with_columns(
+            feature_purchased_before(),
+            (count / anchor_event).alias("customer_product_frequency"),
+            elapsed_days(pl.col("anchor_timestamp") - pl.col("last_purchase")).alias(
+                "customer_product_recency_days"
+            ),
+            (pl.col("_event_number") == anchor_event).fill_null(False).alias("product_in_last_event"),
+            pl.sum_horizontal(
+                [
+                    ((anchor_event - pl.col(position)) < 3).fill_null(False).cast(pl.UInt8)
+                    for position in recent_positions
+                ]
+            ).alias("customer_product_count_last_3"),
+            feature_customer_product_mean_reorder_days(),
+            feature_reorder_interval_available(),
+        )
+        .drop("first_purchase", "last_purchase", *recent_positions)
+    )
+
+
 def calculate_interaction_features(
     items_df: pl.DataFrame,
     as_of: datetime,
@@ -105,6 +166,3 @@ def calculate_interaction_features(
         (pl.lit(as_of) - pl.col("last_purchase")).dt.total_seconds().alias("recency_seconds"),
         feature_customer_product_mean_reorder_days(),
     ).sort(*PAIR_KEY)
-
-
-interaction_features = calculate_interaction_features

@@ -2,7 +2,7 @@ from dataclasses import asdict
 
 import polars as pl
 
-from retailai.candidates.generation import candidate_products
+from retailai.candidates.generation import baseline_candidate_products
 from retailai.config import CandidateSettings, Temporal
 from retailai.contracts import Split
 from retailai.data.contexts import target_split
@@ -128,7 +128,7 @@ def evaluate_baselines(
         actual = set(target_products)
         history = predictor.index.history(customer_id, anchor)
         popularity = predictor.index.popularity(anchor)
-        pool = candidate_products(history, popularity, settings)
+        pool = baseline_candidate_products(history, popularity)
         hits = pool & actual
         previously_purchased = set(history.frequencies)
         repeat = actual & previously_purchased
@@ -167,7 +167,10 @@ def evaluate_baselines(
         "split": split.value,
         "contexts": contexts_df.height,
         "customers": contexts_df["customer_id"].n_unique(),
-        "candidate_settings": settings.model_dump(mode="json"),
+        "candidate_settings": settings.model_dump(
+            mode="json",
+            include={"popularity_window_days", "popularity_limit", "top_k"},
+        ),
         "candidate_coverage": {
             "positive_labels": sum(total),
             "found_positive_labels": sum(found),

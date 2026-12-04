@@ -32,8 +32,10 @@ class Temporal(SettingsModel):
 
 
 class CandidateSettings(SettingsModel):
-    policy: Literal["history_and_recent", "history_only", "recent_only"] = "history_and_recent"
     popularity_window_days: int = Field(default=90, gt=0)
+    num_favourite_categories_per_customer: int = Field(default=3, ge=1)
+    num_candidates_per_category: int = Field(default=25, ge=1)
+    num_popular_candidates_per_customer: int = Field(default=25, ge=0)
     popularity_limit: int = Field(default=100, gt=0)
     top_k: tuple[int, ...] = (5, 10, 20)
 

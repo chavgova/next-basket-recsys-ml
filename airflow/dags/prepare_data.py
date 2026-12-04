@@ -25,6 +25,7 @@ def run_retailai(*arguments: str) -> str:
     start_date=datetime(2025, 1, 1, tzinfo=UTC),
     catchup=False,
     max_active_runs=1,
+    max_active_tasks=1,
     default_args={"retries": 1, "retry_delay": timedelta(seconds=15)},
     tags=["retailai"],
 )
@@ -38,10 +39,12 @@ def prepare_data() -> None:
         )
 
     @task
-    def validate_baselines(dataset_run_id: str) -> str:
-        return run_retailai("evaluate", "--run-id", dataset_run_id)
+    def export_split(dataset_run_id: str, split: str) -> str:
+        return run_retailai("export-supervised", split, "--run-id", dataset_run_id)
 
-    validate_baselines(prepare_dataset())
+    dataset_run_id = prepare_dataset()
+    export_split.override(task_id="export_train")(dataset_run_id, "train")
+    export_split.override(task_id="export_validation")(dataset_run_id, "validation")
 
 
 prepare_data_dag = prepare_data()

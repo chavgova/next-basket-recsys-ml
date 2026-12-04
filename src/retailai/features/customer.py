@@ -103,7 +103,7 @@ def feature_customer_type_clustering(
     *,
     timestamp: str,
 ) -> list[pl.Series]:
-    # using kmeans to cluster the customers into k=5 types 
+    # using kmeans to cluster the customers into k=5 types
     values = customer_matrix(features_history_df, model.feature_order, model.log1p_features)
     eligible = (features_history_df[timestamp] >= model.fitted_until).to_numpy() & np.isfinite(values[:, 0])
     return model.transform(values, eligible, "customer_type_cluster")
@@ -257,6 +257,3 @@ def customer_anchor_features(
         maintain_order="left",
     )
     return calculate_temporal_features(anchor_df)
-
-
-customer_features = calculate_customer_features
