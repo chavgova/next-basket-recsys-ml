@@ -50,20 +50,15 @@ uv run --locked python -m json.tool artifacts/RUN_ID/supervised/validation/manif
 uv run --locked python -c "import polars as pl; print(pl.scan_parquet('artifacts/RUN_ID/supervised/validation/pairs/*.parquet').group_by('label').len().collect())"
 ```
 
-## Run the frequency baselines and API
+## Run the API
 
 ```sh
-uv run --locked retailai evaluate --run-id RUN_ID
-uv run --locked retailai predict-batch requests.csv predictions.parquet --run-id RUN_ID
-RETAILAI_RUN_ID=RUN_ID uv run --locked --extra api uvicorn retailai.api.app:app
+uv run --locked --extra api uvicorn retailai.api.app:app
+curl -s http://127.0.0.1:8000/health
 ```
 
-The API has `GET /health`, `GET /ready`, and `POST /predict`.
+The API and batch prediction share the same basket interface. Requests take a `customer_id` and an optional `anchor_timestamp`. Predictions contain an unordered list of `product_ids`.
 
-```sh
-curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
-  -d '{"customer_id":"17850","top_k":10}'
-```
 
 ## Run tests and checks
 
@@ -74,4 +69,4 @@ uv run --locked --extra api ruff check src tests airflow
 uv run --locked --extra api mypy
 ```
 
-[Data info](docs/dataset_info.md) · [Features](docs/features.md) · [Evaluation protocol](docs/evaluation_protocol.md) · [Architecture](docs/architecture.md)
+[Features](docs/features.md) | [Evaluation protocol](docs/evaluation_protocol.md) | [Architecture](docs/architecture.md)

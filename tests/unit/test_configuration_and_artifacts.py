@@ -50,12 +50,6 @@ def test_candidate_settings_reject_negative_limits(field: str) -> None:
         CandidateSettings.model_validate({field: -1})
 
 
-@pytest.mark.parametrize("top_k", [(), (1, 1), (3, 1), (0,), (101,)])
-def test_bad_ranking_cutoffs(top_k: tuple[int, ...]) -> None:
-    with pytest.raises(ValidationError, match="top_k"):
-        CandidateSettings(top_k=top_k)
-
-
 def test_cutoffs_require_order_and_naive_workbook_time(settings: Settings) -> None:
     temporal = settings.temporal.model_dump(mode="json")
     with pytest.raises(ValidationError, match="precede"):

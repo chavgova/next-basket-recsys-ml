@@ -6,23 +6,12 @@ import polars as pl
 
 from retailai.artifacts.manifest import write_parquet
 from retailai.contracts import TIMESTAMP_DTYPE
-from retailai.models.baselines import Baseline
 from retailai.serving.predictor import Predictor
 
 PREDICTION_SCHEMA = {
     "customer_id": pl.String(),
     "prediction_timestamp": TIMESTAMP_DTYPE,
-    "baseline": pl.String(),
-    "has_personal_history": pl.Boolean(),
-    "recommendations": pl.List(
-        pl.Struct(
-            {
-                "product_id": pl.String(),
-                "rank": pl.UInt32(),
-                "previously_purchased": pl.Boolean(),
-            }
-        )
-    ),
+    "product_ids": pl.List(pl.String),
 }
 
 
@@ -30,9 +19,6 @@ def predict_batch(
     predictor: Predictor,
     requests_path: Path,
     output_path: Path,
-    *,
-    top_k: int | None,
-    rule: Baseline,
 ) -> None:
     requests_df = pl.read_csv(
         requests_path, schema_overrides={"customer_id": pl.String, "anchor_timestamp": pl.String}
@@ -46,5 +32,5 @@ def predict_batch(
         if customer_id is None:
             raise ValueError("Batch requests cannot contain a missing customer_id")
         timestamp = datetime.fromisoformat(anchor) if anchor is not None else None
-        rows.append(asdict(predictor.predict(customer_id, anchor=timestamp, top_k=top_k, rule=rule)))
+        rows.append(asdict(predictor.predict(customer_id, anchor=timestamp)))
     write_parquet(output_path, pl.DataFrame(rows, schema=PREDICTION_SCHEMA))

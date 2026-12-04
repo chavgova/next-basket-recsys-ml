@@ -1,6 +1,6 @@
 # Evaluation protocol
 
-Predict at checkout using that customer's current and earlier completed events. Across customers, every event completed at exactly the anchor timestamp is available for catalog and popularity features. The immediate next event is the target. Its distinct products are positive labels. Other eligible candidates are implicit negatives. Predictions are conditional on a later observed event.
+Predict at checkout using that customer's current and earlier completed events. Catalog eligibility and candidate popularity include all events completed by checkout, including events at the same timestamp. Exported product features use the snapshot from the start of the anchor day. The immediate next event (basket) is the target. Its distinct products are positive labels. Other eligible candidates are implicit negatives. Predictions are conditional on a later observed event.
 
 | Target period (workbook wall time) | Anchor required for deployment comparison | Original contexts / customers | Deployment-valid contexts / customers | Median gap, original / deployment |
 | --- | --- | ---: | ---: | ---: |
@@ -8,8 +8,11 @@ Predict at checkout using that customer's current and earlier completed events. 
 | [2011-08-01, 2011-10-01) | At or after 2011-08-01 | 2,682 / 1,527 | 1,208 / 582 | 33.0 / 11.8 days |
 | [2011-10-01, onward) | At or after 2011-10-01 | 4,844 / 2,265 | 2,725 / 1,110 | 24.3 / 10.0 days |
 
+## Supervised datasets
 
+Each row labels one candidate SKU for a checkout. All previously purchased SKUs are eligible. By default, add up to 25 unseen SKUs from each of the customer's three favourite categories and fill the remaining slots from recent popularity, up to 100 unseen SKUs total. The validation manifest reports candidate coverage before classification, including repeat and new-to-customer items.
 
-The five rules use lifetime popularity, trailing popularity, the previous basket, personal frequency, and a repeat-first alternation of personal and recent global items. The recent window includes both the lower time bound and the anchor. The default candidate set unions personal history and the 100 most popular products over the last 90 days. The report measures item-weighted candidate recall and context-averaged Recall@K, Precision@K, NDCG@K, AP@K, repeat recall and discovery recall. All positives remain in the recall denominator. Precision counts empty slots as misses; AP@K divides by the smaller of K or target size. Repeat and discovery recall each average only over contexts with that label type.
+Training retains every retrieved positive and samples popularity-weighted negatives. Validation and test keep the complete candidate pool and the full target basket for each checkout, including products that retrieval missed. Export the test split explicitly after model selection.
 
-## Metrics 
+## Model evaluation
+

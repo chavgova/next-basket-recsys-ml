@@ -1,14 +1,7 @@
-from dataclasses import asdict
-
 import polars as pl
 
-from retailai.candidates.generation import baseline_candidate_products
-from retailai.config import CandidateSettings, Temporal
-from retailai.contracts import Split
+from retailai.config import Temporal
 from retailai.data.contexts import target_split
-from retailai.evaluation.metrics import ranking_metrics
-from retailai.models.baselines import Baseline
-from retailai.serving.predictor import Predictor
 
 
 def describe_contexts(
@@ -106,80 +99,4 @@ def describe_contexts(
         "eligible_contexts": contexts_df.height,
         "median_gap_days": contexts_df["gap_days"].median(),
         "populations": populations,
-    }
-
-
-def evaluate_baselines(
-    events_df: pl.DataFrame, contexts_df: pl.DataFrame, settings: CandidateSettings, *, unlock_test: bool = False
-) -> dict[str, object]:
-    split = Split.TEST if unlock_test else Split.VALIDATION
-
-    contexts_df = contexts_df.filter((pl.col("target_split") == split.value) & pl.col("deployment_eligible"))
-
-    if contexts_df.is_empty():
-        return {"split": split.value, "contexts": 0, "customers": 0, "metrics": [], "candidate_coverage": None}
-    predictor = Predictor.from_events(events_df, settings)
-    metric_rows = []
-    candidate_rows = []
-
-    for customer_id, anchor, target_products in contexts_df.select(
-        "customer_id", "anchor_timestamp", "target_product_ids"
-    ).iter_rows():
-        actual = set(target_products)
-        history = predictor.index.history(customer_id, anchor)
-        popularity = predictor.index.popularity(anchor)
-        pool = baseline_candidate_products(history, popularity)
-        hits = pool & actual
-        previously_purchased = set(history.frequencies)
-        repeat = actual & previously_purchased
-        discovery = actual - repeat
-        candidate_rows.append(
-            (
-                len(pool),
-                len(actual),
-                len(hits),
-                len(repeat),
-                len(hits & repeat),
-                len(discovery),
-                len(hits & discovery),
-                sum(predictor.index.known_product(product_id, anchor) for product_id in actual),
-            )
-        )
-
-        for rule in Baseline:
-            ranked = predictor.rank(rule, history, popularity, max(settings.top_k))
-            for k in settings.top_k:
-                scores = ranking_metrics(ranked, actual, previously_purchased, k)
-                metric_rows.append({"rule": rule.value, "k": k, **asdict(scores)})
-
-    scores_df = pl.DataFrame(metric_rows)
-    metrics = (
-        scores_df.group_by("rule", "k")
-        .agg(pl.len().alias("contexts"), pl.exclude("rule", "k").mean())
-        .sort("k", "ndcg", "rule", descending=[False, True, False])
-        .to_dicts()
-    )
-    sizes, total, found, total_repeat, found_repeat, total_discovery, found_discovery, known = zip(
-        *candidate_rows, strict=True
-    )
-
-    return {
-        "split": split.value,
-        "contexts": contexts_df.height,
-        "customers": contexts_df["customer_id"].n_unique(),
-        "candidate_settings": settings.model_dump(
-            mode="json",
-            include={"popularity_window_days", "popularity_limit", "top_k"},
-        ),
-        "candidate_coverage": {
-            "positive_labels": sum(total),
-            "found_positive_labels": sum(found),
-            "recall": sum(found) / sum(total),
-            "repeat_recall": sum(found_repeat) / sum(total_repeat) if sum(total_repeat) else None,
-            "discovery_recall": sum(found_discovery) / sum(total_discovery) if sum(total_discovery) else None,
-            "anchor_catalog_recall_ceiling": sum(known) / sum(total),
-            "median_pool_size": pl.Series(sizes).median(),
-            "candidate_pairs": sum(sizes),
-        },
-        "metrics": metrics,
     }

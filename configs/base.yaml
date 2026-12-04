@@ -11,9 +11,6 @@ candidates:
   num_favourite_categories_per_customer: 3
   num_candidates_per_category: 25
   num_popular_candidates_per_customer: 25
-  # Frequency baseline settings
-  popularity_limit: 100
-  top_k: [5, 10, 20]
 run:
   mode: full
   seed: 88

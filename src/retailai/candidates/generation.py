@@ -3,11 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from retailai.config import CandidateSettings
-from retailai.features.history import EventIndex, History, Popularity
-
-
-def baseline_candidate_products(history: History, popularity: Popularity) -> set[str]:
-    return set(history.frequencies).union(popularity.recent)
+from retailai.features.history import EventIndex
 
 
 @dataclass(frozen=True)

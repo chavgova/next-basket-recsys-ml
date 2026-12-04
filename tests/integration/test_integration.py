@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import polars as pl
 import pytest
@@ -42,39 +42,33 @@ def test_workbook_to_prepared_run_and_serving(
     assert pl.read_parquet(run_path / "contexts.parquet").height == 6
     assert pl.read_parquet(run_path / "customer_anchor_features.parquet").height == 3
 
-    assert main([*arguments, "evaluate", "--run-id", run_id]) == 0
-    report_dir = settings.paths.artifact_dir / run_id
-    report = read_json(report_dir / "validation_baselines.json")
-    assert report["contexts"] == 1
-    assert len(report["metrics"]) == 15
-    assert not (report_dir / "test_baselines.json").exists()
-    assert main([*arguments, "evaluate-test", "--run-id", run_id]) == 0
-    assert read_json(report_dir / "test_baselines.json")["contexts"] == 1
-
     batch_output = tmp_path / "batch.parquet"
-    assert main([*arguments, "predict-batch", str(BATCH_FIXTURE), str(batch_output), "--top-k", "3"]) == 0
-    batch_df = pl.read_parquet(batch_output)
-    with TestClient(create_app(settings)) as client:
+    batch_args = [*arguments, "predict-batch", str(BATCH_FIXTURE), str(batch_output), "--run-id", run_id]
+    with pytest.raises(SystemExit, match="1"):
+        main(batch_args)
+    assert "No classifier is configured" in capsys.readouterr().err
+    assert not batch_output.exists()
+
+    anchor = datetime(2011, 8, 1)
+    classify = Mock()
+    classify.return_value = ["10003", "10001", "10003"]
+    assert main(batch_args, classify=classify) == 0
+    batch_prediction = pl.read_parquet(batch_output).row(0, named=True)
+    with TestClient(create_app(settings, classify=classify)) as client:
         assert client.get("/ready").json() == {"status": "ready", "dataset_run_id": run_id}
-        for prediction in batch_df.iter_rows(named=True):
-            response = client.post(
-                "/predict",
-                json={
-                    "customer_id": prediction["customer_id"],
-                    "anchor_timestamp": "2011-08-01T00:00:00",
-                    "top_k": 3,
-                },
-            )
-            assert response.status_code == 200
-            api_prediction = response.json()
-            assert api_prediction["dataset_run_id"] == run_id
-            assert api_prediction["recommendations"] == prediction["recommendations"]
-            assert api_prediction["baseline"] == prediction["baseline"]
-        invalid = client.post("/predict", json={"customer_id": "00001", "top_k": 999})
-        assert invalid.status_code == 422
+        response = client.post("/predict", json={"customer_id": "00001", "anchor_timestamp": anchor.isoformat()})
+        assert response.status_code == 200
+        assert set(response.json()["product_ids"]) == set(batch_prediction["product_ids"]) == {"10001", "10003"}
+        classify.assert_called_with("00001", anchor)
+        assert client.post("/predict", json={"customer_id": "missing"}).status_code == 422
+        assert client.post("/predict", json={"customer_id": "00001", "anchor_timestamp": "2011-08-02"}).status_code == 422
+        assert client.post("/predict", json={"customer_id": " "}).status_code == 422
+        classify.return_value = []
+        assert client.post("/predict", json={"customer_id": "00001"}).json()["product_ids"] == []
+        classify.assert_called_with("00001", datetime(2011, 10, 4))
 
 
-def test_api_reports_unavailable_artifacts(settings: Settings) -> None:
+def test_api_reports_unavailable_classifier(settings: Settings) -> None:
     with TestClient(create_app(settings)) as client:
         assert client.get("/health").json() == {"status": "ok"}
         assert client.get("/ready").status_code == 503

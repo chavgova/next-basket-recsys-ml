@@ -251,7 +251,7 @@ def export_supervised_preprocessed_data(
         "dataset_run_id": run.name,
         "split": split.value,
         "feature_schema_version": 1,
-        "candidate_settings": settings.candidates.model_dump(mode="json", exclude={"popularity_limit", "top_k"}),
+        "candidate_settings": settings.candidates.model_dump(mode="json"),
         "feature_clusters": cluster_file,
         "product_cutoff": "strictly before anchor-date midnight",
         "seed": settings.run.seed,

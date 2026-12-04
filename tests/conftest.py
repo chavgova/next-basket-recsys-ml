@@ -25,7 +25,7 @@ def settings(tmp_path: Path) -> Settings:
             selection_cutoff=datetime(2011, 10, 1),
             feature_reference_days=90,
         ),
-        candidates=CandidateSettings(popularity_limit=20, top_k=(1, 3, 10)),
+        candidates=CandidateSettings(),
         run=RunSettings(polars_threads=2),
     )
 

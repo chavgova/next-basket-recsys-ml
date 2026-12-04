@@ -36,16 +36,6 @@ class CandidateSettings(SettingsModel):
     num_favourite_categories_per_customer: int = Field(default=3, ge=1)
     num_candidates_per_category: int = Field(default=25, ge=1)
     num_popular_candidates_per_customer: int = Field(default=25, ge=0)
-    popularity_limit: int = Field(default=100, gt=0)
-    top_k: tuple[int, ...] = (5, 10, 20)
-
-    @model_validator(mode="after")
-    def validate_top_k(self) -> Self:
-        if not self.top_k or tuple(sorted(set(self.top_k))) != self.top_k or min(self.top_k) < 1:
-            raise ValueError("top_k must contain ascending unique positive integers")
-        if max(self.top_k) > self.popularity_limit:
-            raise ValueError("top_k cannot exceed popularity_limit")
-        return self
 
 
 class RunSettings(SettingsModel):
