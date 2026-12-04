@@ -31,10 +31,10 @@ def test_frozen_cluster_features_round_trip(settings: Settings) -> None:
         pl.col("unit_price").alias("line_sales"),
         pl.lit(1).alias("quantity"),
     )
-    
+
     invoice_items_df = build_invoice_items(clean_df)
     events_df, event_items_df = build_events(build_invoices(invoice_items_df), invoice_items_df)
-    
+
     settings = settings.model_copy(
         update={
             "features": FeatureSettings(
@@ -52,11 +52,11 @@ def test_frozen_cluster_features_round_trip(settings: Settings) -> None:
         return vectors
 
     fitted = fit_feature_clusters(events_df, event_items_df, clean_df, cutoff, settings, embed)
-    
+
     assert encoded_titles == [["bag", "tea cups"]]
-    
+
     clusters = FeatureClusters.model_validate_json(fitted.model_dump_json())
-    
+
     assert clusters == fitted
     assert len(clusters.customer.feature_order) == 6
     assert clusters.customer.imputation[4] == pytest.approx(np.log1p(7))
@@ -77,11 +77,11 @@ def test_frozen_cluster_features_round_trip(settings: Settings) -> None:
     )
     assert min(products_df.filter(pl.col("product_id") == "P").row(0)[1:]) == pytest.approx(0)
     assert products_df.filter(pl.col("product_id") == "S").row(0)[1:] == (None, None)
-    
+
     anchors = events_df.select("customer_id", pl.col("event_timestamp").alias("anchor_timestamp"))
     anchor_df = customer_anchor_features(events_df, anchors, cluster_model=clusters.customer)
     col = "customer_type_cluster_distance_00"
-    
+
     assert anchor_df[col].null_count() == 3
     assert anchor_df[col][-1] == pytest.approx(
         later["customer_features"].filter(pl.col("customer_id") == "C")[col].item()

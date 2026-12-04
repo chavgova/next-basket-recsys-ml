@@ -37,6 +37,19 @@ def test_yaml_override_and_relative_paths(
         load_settings(base, override)
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "num_favourite_categories_per_customer",
+        "num_candidates_per_category",
+        "num_popular_candidates_per_customer",
+    ],
+)
+def test_candidate_settings_reject_negative_limits(field: str) -> None:
+    with pytest.raises(ValidationError, match=field):
+        CandidateSettings.model_validate({field: -1})
+
+
 @pytest.mark.parametrize("top_k", [(), (1, 1), (3, 1), (0,), (101,)])
 def test_bad_ranking_cutoffs(top_k: tuple[int, ...]) -> None:
     with pytest.raises(ValidationError, match="top_k"):

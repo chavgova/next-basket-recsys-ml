@@ -7,8 +7,11 @@ temporal:
   selection_cutoff: 2011-10-01T00:00:00
   feature_reference_days: 90
 candidates:
-  policy: history_and_recent
   popularity_window_days: 90
+  num_favourite_categories_per_customer: 3
+  num_candidates_per_category: 25
+  num_popular_candidates_per_customer: 25
+  # Frequency baseline settings
   popularity_limit: 100
   top_k: [5, 10, 20]
 run:

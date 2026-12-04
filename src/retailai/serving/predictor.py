@@ -4,7 +4,7 @@ from typing import Self
 
 import polars as pl
 
-from retailai.candidates.generation import candidate_products
+from retailai.candidates.generation import baseline_candidate_products
 from retailai.config import CandidateSettings
 from retailai.features.history import EventIndex, History, Popularity
 from retailai.models.baselines import Baseline, rank_products
@@ -41,9 +41,7 @@ class Predictor:
         return cls(index, settings)
 
     def rank(self, rule: Baseline, history: History, popularity: Popularity, top_k: int) -> tuple[str, ...]:
-        candidates = (
-            candidate_products(history, popularity, self.settings) if rule is Baseline.PERSONAL_RECENT else None
-        )
+        candidates = baseline_candidate_products(history, popularity) if rule is Baseline.PERSONAL_RECENT else None
         return rank_products(rule, history, popularity, top_k, allowed=candidates)
 
     def predict(
