@@ -158,7 +158,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
-
+.retailai
 # Conda environments
 conda-meta/
 
@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+/notebooks/*
+
+# RetailAI local inputs and outputs
+/data/*.xlsx
+/data/processed/
+/artifacts/
+/.airflow/
+
+docs/dataset_info.md
