@@ -13,7 +13,7 @@
 | Customer | `customer_median_gap_days` | Median fractional days between consecutive events. Null before a second event. |
 | Customer | `cadence_available` | Whether an inter-event gap exists |
 | Product | `product_event_count` | Historical number of events containing SKU |
-| Product | `product_event_count_90d` | Events containing the SKU from 90 days before the anchor through the anchor, inclusive. |
+| Product | `product_event_count_90d` | Events containing the SKU in the 90-day window ending at the product feature's as-of timestamp. |
 | Product | `product_unique_customers` | Historical distinct purchasers |
 | Product | `product_age_days` | Time since first observed sale |
 | Product | `product_last_price` | Latest observed unit price from completed invoice lines. Ties use line timestamp, then highest invoice ID and unit price. |

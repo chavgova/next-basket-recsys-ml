@@ -2,31 +2,21 @@
 
 RetailAI predicts what products a customer would buy in their next bascket based on historical shopping data. 
 
-## Run locally
-
-Run these commands from the repository root with Python 3.12 and uv.
+## Preparing data locally
 
 ```sh
-uv sync --locked --extra api
-uv run retailai prepare
-uv run retailai evaluate
-uv run --extra api uvicorn retailai.api.app:app
+uv sync --locked
+uv run --locked retailai prepare
+uv run --locked retailai export-supervised train
+uv run --locked retailai export-supervised validation
 ```
 
-Put the data at `data/online_retail_II.xlsx`. Omit `--offline` to download it from UCI. Add `--override configs/development.yaml` before a CLI command for a seeded smoke sample. Set `RETAILAI_OVERRIDE=configs/development.yaml` for the matching HTTP profile. [UCI Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail)
 
-```sh
-curl -s http://127.0.0.1:8000/ready
-curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
-  -d '{"customer_id":"17850","top_k":10}'
-uv run retailai predict-batch tests/fixtures/batch_requests.csv artifacts/predictions.parquet --top-k 5
-```
+Export defaults to the current prepared run. To select a version, pass `--run-id RUN_ID`. Exporting the same split again with identical settings reuses its result. Generate test data separately with `uv run --locked retailai export-supervised test --run-id RUN_ID` after model selection.
 
-Data preparation caches the pinned CPU MiniLM export on its first run. Subsequent runs can use `prepare --offline` once the workbook and model are cached. 
+## Airflow DAG
 
-The batch CSV accepts `customer_id` and an optional `anchor_timestamp` in ISO format. HTTP uses the same fields and defaults to the customer's last checkout. `retailai ingest` writes standardized raw Parquet independently. Select a prepared version with `--run-id` or, for HTTP, `RETAILAI_RUN_ID`.
-
-## Airflow
+The orchestrator in a separate environment
 
 ```sh
 uv venv .airflow/venv --python 3.12 --seed
@@ -36,18 +26,52 @@ export AIRFLOW_HOME="$PWD/.airflow"
 export AIRFLOW__CORE__DAGS_FOLDER="$PWD/airflow/dags"
 export AIRFLOW__CORE__LOAD_EXAMPLES=False
 export RETAILAI_CLI="$PWD/.venv/bin/retailai"
-export RETAILAI_OFFLINE=1
 export RETAILAI_OVERRIDE=configs/development.yaml
 .airflow/venv/bin/airflow db migrate
 .airflow/venv/bin/airflow dags test retailai_prepare_data
 ```
 
-## Checks
+Airflow DAG prepares a version and exports train and validation data for that exact run ID. `RETAILAI_OVERRIDE` needs to be unset for the full workbook. Set `RETAILAI_OFFLINE=1` when the active profile has a cached workbook and MiniLM files. The production training and batch inference pipelines are planned for Dagster.
+
+## Artifacts
+
+
+| Path | What it shows |
+| --- | --- |
+| `data/processed/runs/RUN_ID/cleaning.json` | Row removals and retained invoices |
+| `data/processed/runs/RUN_ID/structure.json` | Events and context counts by split |
+| `data/processed/runs/RUN_ID/feature_clusters.json` | Saved feature transforms and centroids when clustering is enabled |
+| `artifacts/RUN_ID/supervised/SPLIT/manifest.json` | Export row counts, feature order, and candidate coverage |
+| `artifacts/RUN_ID/supervised/SPLIT/contexts.parquet` | Every eligible context and its full target basket |
+| `artifacts/RUN_ID/supervised/SPLIT/pairs/*.parquet` | Monthly files containing candidate SKUs, labels, and point-in-time features |
 
 ```sh
-uv run ruff check src tests airflow
-uv run mypy
-uv run --extra api pytest --cov=retailai --cov-fail-under=80
+uv run --locked python -m json.tool artifacts/RUN_ID/supervised/validation/manifest.json
+uv run --locked python -c "import polars as pl; print(pl.scan_parquet('artifacts/RUN_ID/supervised/validation/pairs/*.parquet').group_by('label').len().collect())"
 ```
 
-[Data info](docs/dataset_info.md) | [Evaluation protocol](docs/evaluation_protocol.md) | [Architecture](docs/architecture.md)
+## Run the frequency baselines and API
+
+```sh
+uv run --locked retailai evaluate --run-id RUN_ID
+uv run --locked retailai predict-batch requests.csv predictions.parquet --run-id RUN_ID
+RETAILAI_RUN_ID=RUN_ID uv run --locked --extra api uvicorn retailai.api.app:app
+```
+
+The API has `GET /health`, `GET /ready`, and `POST /predict`.
+
+```sh
+curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
+  -d '{"customer_id":"17850","top_k":10}'
+```
+
+## Run tests and checks
+
+```sh
+uv sync --locked --extra api
+make test
+uv run --locked --extra api ruff check src tests airflow
+uv run --locked --extra api mypy
+```
+
+[Data info](docs/dataset_info.md) · [Features](docs/features.md) · [Evaluation protocol](docs/evaluation_protocol.md) · [Architecture](docs/architecture.md)
