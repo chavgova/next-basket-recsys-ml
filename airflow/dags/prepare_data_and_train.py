@@ -7,8 +7,8 @@ from airflow.sdk import dag, task
 
 
 def run_retailai(*arguments: str) -> str:
-    project_root = Path(os.environ.get("RETAILAI_PROJECT_ROOT", Path(__file__).resolve().parents[2]))
-    cli = os.environ.get("RETAILAI_CLI", "retailai")
+    project_root = Path(os.environ.get("RETAILAI_PROJECT_ROOT", Path(__file__).resolve().parents[2])).resolve()
+    cli = os.environ.get("RETAILAI_CLI", str(project_root / ".retailai" / "bin" / "retailai"))
     command = [cli]
     for env_var, option in (("RETAILAI_CONFIG", "--config"), ("RETAILAI_OVERRIDE", "--override")):
         if value := os.environ.get(env_var):
@@ -42,9 +42,14 @@ def prepare_data() -> None:
     def export_split(dataset_run_id: str, split: str) -> str:
         return run_retailai("export-supervised", split, "--run-id", dataset_run_id)
 
+    @task
+    def train_model(dataset_run_id: str) -> str:
+        return run_retailai("train", "--run-id", dataset_run_id)
+
     dataset_run_id = prepare_dataset()
-    export_split.override(task_id="export_train")(dataset_run_id, "train")
+    train_export = export_split.override(task_id="export_train")(dataset_run_id, "train")
     export_split.override(task_id="export_validation")(dataset_run_id, "validation")
+    train_export >> train_model(dataset_run_id)
 
 
 prepare_data_dag = prepare_data()

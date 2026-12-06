@@ -1,3 +1,4 @@
+model_type: XGBoost
 paths:
   workbook: data/online_retail_II.xlsx
   dataset_dir: data/processed

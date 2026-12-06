@@ -127,26 +127,26 @@ class SupervisedInputs:
 def load_supervised_inputs(
     run: Path,
     settings: Settings,
-    contexts_df: pl.DataFrame,
-    max_anchor: datetime,
+    contexts_df: pl.DataFrame | None,
+    max_anchor: datetime | None,
     cluster_file: str | None,
 ) -> SupervisedInputs:
-    # Load only the columns and history needed by the selected split.
-    events_df = pl.scan_parquet(run / "events.parquet").filter(pl.col("event_timestamp") <= max_anchor).collect()
-    items_df = (
-        pl.scan_parquet(run / "event_items.parquet")
-        .filter(pl.col("event_timestamp") <= max_anchor)
-        .select("customer_id", "product_id", "event_timestamp", "units", "gross_sales")
-        .collect()
-    )
-    lines_df = (
-        pl.scan_parquet(run / "transactions_clean.parquet")
-        .filter(pl.col("invoice_completed_at") <= max_anchor)
-        .select(
-            "product_id", "description", "invoice_completed_at", "invoice_timestamp", "invoice_id", "unit_price"
-        )
-        .collect()
-    )
+    events = pl.scan_parquet(run / "events.parquet")
+    items = pl.scan_parquet(run / "event_items.parquet")
+    lines = pl.scan_parquet(run / "transactions_clean.parquet")
+    if max_anchor is not None:
+        events = events.filter(pl.col("event_timestamp") <= max_anchor)
+        items = items.filter(pl.col("event_timestamp") <= max_anchor)
+        lines = lines.filter(pl.col("invoice_completed_at") <= max_anchor)
+
+    events_df = events.collect()
+    items_df = items.select("customer_id", "product_id", "event_timestamp", "units", "gross_sales").collect()
+    lines_df = lines.select(
+        "product_id", "description", "invoice_completed_at", "invoice_timestamp", "invoice_id", "unit_price"
+    ).collect()
+    if contexts_df is None:
+        contexts_df = events_df.select("customer_id", pl.col("event_timestamp").alias("anchor_timestamp"))
+
     clusters = encoder = None
     if cluster_file:
         clusters = FeatureClusters.model_validate_json((run / cluster_file).read_text())
@@ -180,6 +180,34 @@ def load_supervised_inputs(
     )
 
 
+def products_at_day_start(inputs: SupervisedInputs, day: datetime) -> pl.DataFrame:
+    return calculate_product_features(
+        inputs.items.filter(pl.col("event_timestamp") < day),
+        inputs.lines.filter(pl.col("invoice_completed_at") < day),
+        day,
+        cluster_model=inputs.clusters.product if inputs.clusters else None,
+        embed=inputs.encoder,
+    )
+
+
+def enrich_candidate_pairs(
+    pairs_df: pl.DataFrame, inputs: SupervisedInputs, products_df: pl.DataFrame
+) -> pl.DataFrame:
+    enriched_df = pairs_df.join(inputs.customer_features, on=CONTEXT_KEY, how="left", validate="m:1").join(
+        products_df.select(
+            "product_id",
+            *PRODUCT_COLUMNS,
+            pl.selectors.starts_with("product_semantic_cluster_distance_"),
+        ),
+        on="product_id",
+        how="left",
+        validate="m:1",
+    )
+    if enriched_df["history_event_count"].null_count():
+        raise ValueError("A candidate has no matching customer anchor")
+    return attach_interaction_features(enriched_df, inputs.interaction_history)
+
+
 def build_month_pairs(
     contexts_df: pl.DataFrame,
     inputs: SupervisedInputs,
@@ -195,13 +223,7 @@ def build_month_pairs(
         "_day", as_dict=True
     )
     for (day,), day_contexts_df in sorted(days.items()):
-        products_df = calculate_product_features(
-            inputs.items.filter(pl.col("event_timestamp") < day),
-            inputs.lines.filter(pl.col("invoice_completed_at") < day),
-            day,
-            cluster_model=inputs.clusters.product if inputs.clusters else None,
-            embed=inputs.encoder,
-        )
+        products_df = products_at_day_start(inputs, day)
         pairs_df = build_day_pairs(
             day_contexts_df,
             inputs.event_index,
@@ -217,19 +239,7 @@ def build_month_pairs(
         if pairs_df.select(pl.struct(*EXAMPLE_KEY).n_unique()).item() != pairs_df.height:
             raise ValueError("Duplicate candidate pairs")
 
-        enriched_df = pairs_df.join(inputs.customer_features, on=CONTEXT_KEY, how="left", validate="m:1").join(
-            products_df.select(
-                "product_id",
-                *PRODUCT_COLUMNS,
-                pl.selectors.starts_with("product_semantic_cluster_distance_"),
-            ),
-            on="product_id",
-            how="left",
-            validate="m:1",
-        )
-        if enriched_df["history_event_count"].null_count():
-            raise ValueError("A candidate has no matching customer anchor")
-        batches.append(attach_interaction_features(enriched_df, inputs.interaction_history))
+        batches.append(enrich_candidate_pairs(pairs_df, inputs, products_df))
 
     return pl.concat(batches) if batches else None
 
@@ -325,3 +335,34 @@ def export_supervised_preprocessed_data(
         )
         staging.rename(output)
     return output
+
+
+def build_prediction_pairs(
+    inputs: SupervisedInputs,
+    settings: Settings,
+    customer_id: str,
+    anchor: datetime,
+) -> pl.DataFrame:
+    day = anchor.replace(hour=0, minute=0, second=0, microsecond=0)
+    products_df = products_at_day_start(inputs, day)
+    pool = generate_candidates(
+        inputs.event_index,
+        customer_id,
+        anchor,
+        product_categories(products_df),
+        settings.candidates,
+    )
+    pairs_df = pl.DataFrame(
+        [(customer_id, anchor, sku) for sku in sorted(pool.products)],
+        schema={
+            "customer_id": pl.String,
+            "anchor_timestamp": TIMESTAMP_DTYPE,
+            "product_id": pl.String,
+        },
+        orient="row",
+    )
+
+    if pairs_df.is_empty():
+        return pairs_df
+
+    return enrich_candidate_pairs(pairs_df, inputs, products_df)

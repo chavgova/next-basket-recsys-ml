@@ -6,13 +6,19 @@ from unittest.mock import Mock, patch
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
+from polars.testing import assert_frame_equal
 
-from retailai.api.app import create_app
+from retailai.api.app import app, create_app
 from retailai.artifacts.manifest import read_json
 from retailai.cli import main
 from retailai.config import Settings
 from retailai.contracts import Split
-from retailai.data.supervised import export_supervised_preprocessed_data
+from retailai.data.pipeline import resolve_run
+from retailai.data.supervised import (
+    build_prediction_pairs,
+    export_supervised_preprocessed_data,
+    load_supervised_inputs,
+)
 
 BATCH_FIXTURE = Path(__file__).parents[1] / "fixtures" / "batch_requests.csv"
 
@@ -61,7 +67,10 @@ def test_workbook_to_prepared_run_and_serving(
         assert set(response.json()["product_ids"]) == set(batch_prediction["product_ids"]) == {"10001", "10003"}
         classify.assert_called_with("00001", anchor)
         assert client.post("/predict", json={"customer_id": "missing"}).status_code == 422
-        assert client.post("/predict", json={"customer_id": "00001", "anchor_timestamp": "2011-08-02"}).status_code == 422
+        assert (
+            client.post("/predict", json={"customer_id": "00001", "anchor_timestamp": "2011-08-02"}).status_code
+            == 422
+        )
         assert client.post("/predict", json={"customer_id": " "}).status_code == 422
         classify.return_value = []
         assert client.post("/predict", json={"customer_id": "00001"}).json()["product_ids"] == []
@@ -82,7 +91,7 @@ def prepared_run(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> tuple[list[str], str]:
-    def sale(invoice: str, day: str, sku: str, customer: str = "001") -> tuple[object, ...]:
+    def sale(invoice: str, day: str, sku: str, customer: str = "007") -> tuple[object, ...]:
         return invoice, sku, sku, 1, datetime.fromisoformat(day), 2, customer, "UK"
 
     write_workbook(
@@ -147,6 +156,62 @@ def test_monthly_exports_keep_daily_features_and_full_validation_targets(
     assert export_supervised_preprocessed_data(settings, Split.TRAIN, run_id=run_id) == train
     with pytest.raises(FileExistsError, match="different settings"):
         export_supervised_preprocessed_data(settings, Split.TRAIN, run_id=run_id, negatives_per_positive=1)
+
+
+def test_xgboost_train_reload_and_predict(
+    settings: Settings, prepared_run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args, run_id = prepared_run
+
+    for split in ("train", "validation"):
+        assert main([*args, "export-supervised", split, "--run-id", run_id]) == 0
+
+    train_args = [*args, "train", "--run-id", run_id]
+    assert main(train_args) == 0
+    bundle = settings.paths.artifact_dir / run_id / "models" / "xgboost"
+    assert (bundle / "model.json").is_file()
+    assert main(train_args) == 0
+
+    anchor = datetime(2011, 8, 3, 10)
+    run = resolve_run(settings, run_id)
+    inputs = load_supervised_inputs(run, settings, None, None, None)
+    serving_rows = build_prediction_pairs(inputs, settings, "007", anchor)
+    validation = settings.paths.artifact_dir / run_id / "supervised" / "validation"
+    exported_rows = pl.read_parquet(validation / "pairs" / "2011-08.parquet").filter(
+        pl.col("anchor_timestamp") == anchor,
+        pl.col("customer_id") == "007",
+    )
+    assert_frame_equal(serving_rows.sort("product_id"), exported_rows.drop("label").sort("product_id"))
+
+    requests = tmp_path / "requests.csv"
+    requests.write_text(f"customer_id,anchor_timestamp\n007,{anchor.isoformat()}\n007,\n")
+    output = tmp_path / "predictions.parquet"
+    assert main([*args, "predict-batch", str(requests), str(output), "--model-dir", str(bundle)]) == 0
+    batch = pl.read_parquet(output).to_dicts()
+
+    monkeypatch.setenv("RETAILAI_MODEL_DIR", str(bundle))
+    monkeypatch.setenv("RETAILAI_CONFIG", args[1])
+    monkeypatch.delenv("RETAILAI_OVERRIDE", raising=False)
+    monkeypatch.delenv("RETAILAI_RUN_ID", raising=False)
+
+    with TestClient(app) as client:
+        assert client.get("/ready").json() == {"status": "ready", "dataset_run_id": run_id}
+        for request, prediction in zip(
+            [{"customer_id": "007", "anchor_timestamp": anchor.isoformat()}, {"customer_id": "007"}],
+            batch,
+            strict=True,
+        ):
+            response = client.post("/predict", json=request)
+            assert response.status_code == 200
+            assert response.json()["product_ids"] == prediction["product_ids"]
+            assert 0 < len(prediction["product_ids"]) <= settings.xgboost.top_k
+        assert batch[1]["prediction_timestamp"] == datetime(2011, 10, 2, 10)
+        assert (
+            client.post(
+                "/predict", json={"customer_id": "007", "anchor_timestamp": "2010-12-01T10:00:00"}
+            ).status_code
+            == 422
+        )
 
 
 def test_failed_export_cleans_staging_and_can_be_retried(settings: Settings, prepared_run) -> None:
