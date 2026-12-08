@@ -20,7 +20,7 @@ def run_retailai(*arguments: str) -> str:
 
 
 @dag(
-    dag_id="retailai_prepare_data",
+    dag_id="prep_train_eval",
     schedule=None,
     start_date=datetime(2025, 1, 1, tzinfo=UTC),
     catchup=False,
@@ -29,7 +29,7 @@ def run_retailai(*arguments: str) -> str:
     default_args={"retries": 1, "retry_delay": timedelta(seconds=15)},
     tags=["retailai"],
 )
-def prepare_data() -> None:
+def prep_train_eval() -> None:
     @task
     def prepare_dataset() -> str:
         return (
@@ -46,10 +46,16 @@ def prepare_data() -> None:
     def train_model(dataset_run_id: str) -> str:
         return run_retailai("train", "--run-id", dataset_run_id)
 
+    @task
+    def evaluate_model(model_dir: str) -> str:
+        return run_retailai("evaluate", "--model-dir", model_dir)
+
     dataset_run_id = prepare_dataset()
     train_export = export_split.override(task_id="export_train")(dataset_run_id, "train")
-    export_split.override(task_id="export_validation")(dataset_run_id, "validation")
-    train_export >> train_model(dataset_run_id)
+    validation_export = export_split.override(task_id="export_validation")(dataset_run_id, "validation")
+    model_dir = train_model(dataset_run_id)
+    train_export >> model_dir
+    validation_export >> evaluate_model(model_dir)
 
 
-prepare_data_dag = prepare_data()
+prep_train_eval_dag = prep_train_eval()

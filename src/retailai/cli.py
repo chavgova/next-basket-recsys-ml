@@ -12,6 +12,7 @@ from retailai.contracts import Split
 from retailai.data.ingestion import ingest
 from retailai.data.pipeline import prepare, resolve_run
 from retailai.data.supervised import export_supervised_preprocessed_data
+from retailai.evaluation.model_eval import evaluate_model
 from retailai.features.history import EventIndex
 from retailai.models.xgboost_model import train_xgboost
 from retailai.serving.batch import predict_batch
@@ -39,6 +40,9 @@ def command_parser() -> argparse.ArgumentParser:
         "train", aliases=["train-xgboost"], help="Train and save the configured model"
     )
     train_parser.add_argument("--run-id", required=True)
+    evaluate_parser = commands.add_parser("evaluate", help="Evaluate a saved model on exported baskets")
+    evaluate_parser.add_argument("--model-dir", type=Path, required=True)
+    evaluate_parser.add_argument("--split", choices=[Split.VALIDATION, Split.TEST], default=Split.VALIDATION)
     batch_parser = commands.add_parser("predict-batch", help="Score CSV requests into a Parquet file")
     batch_parser.add_argument("requests", type=Path)
     batch_parser.add_argument("output", type=Path)
@@ -73,6 +77,8 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
             if settings.model_type != "XGBoost":
                 raise ValueError(f"Unsupported model type: {settings.model_type}")
             print(train_xgboost(settings, args.run_id))
+        elif args.command == "evaluate":
+            print(evaluate_model(settings, args.model_dir, Split(args.split)))
         else:
             if args.model_dir is not None:
                 _, predictor = load_model_predictor(settings, args.model_dir, expected_run_id=args.run_id)

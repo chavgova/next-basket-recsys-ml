@@ -74,6 +74,10 @@ def load_xgboost(bundle: Path, *, threads: int) -> XGBClassifier:
     return model
 
 
+def score_candidates(model: XGBClassifier, pairs: pl.DataFrame, columns: list[str]) -> pl.Series:
+    return pl.Series("score", model.predict_proba(feature_matrix(pairs, columns))[:, 1])
+
+
 def predict_products(
     model: XGBClassifier,
     pairs: pl.DataFrame,
@@ -83,11 +87,9 @@ def predict_products(
     if pairs.is_empty():
         return []
 
-    scores = model.predict_proba(feature_matrix(pairs, columns))[:, 1]
-
     return (
         pairs.select("product_id")
-        .with_columns(pl.Series("score", scores))
+        .with_columns(score_candidates(model, pairs, columns))
         .sort(["score", "product_id"], descending=[True, False])
         .head(top_k)["product_id"]
         .to_list()

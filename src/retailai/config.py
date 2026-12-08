@@ -12,9 +12,9 @@ class SettingsModel(BaseModel):
 
 
 class XGBoostConfig(SettingsModel):
-    n_estimators: int = Field(default=10, gt=0)
-    max_depth: int = Field(default=4, gt=0)
-    learning_rate: float = Field(default=0.1, gt=0, le=1)
+    n_estimators: int = Field(default=100, gt=0)
+    max_depth: int = Field(default=7, gt=0)
+    learning_rate: float = Field(default=0.2, gt=0, le=1)
     top_k: int = Field(default=10, gt=0)
 
 
