@@ -16,3 +16,17 @@ Training retains every retrieved positive and samples popularity-weighted negati
 
 ## Model evaluation
 
+The same cutoff K is used for both models. Each checkout's unordered prediction of up to K distinct SKUs is compared with its full target basket from `contexts.parquet`, including SKUs the candidate generator missed.
+
+| Metric | Per-checkout calculation |
+| --- | --- |
+| Precision@K | Distinct target SKUs in the predicted basket divided by K (empty slots count as misses) |
+| Recall@K | Distinct target SKUs in the predicted basket divided by the number of distinct SKUs in the full target basket |
+| Hit Rate@K | 1 when the predicted basket contains any target SKU; 0 otherwise |
+| Exact Match@K | 1 when both baskets contain exactly the same SKUs;  0 otherwise (target basket larger than K scores 0) |
+| Jaccard@K | Number of shared SKUs divided by the number of distinct SKUs across both baskets |
+
+
+## Candidate generation evaluation
+
+The export manifest reports `target_recall` as total target SKU hits divided by total target SKUs across checkouts. It also reports repeat and discovery recall, mean candidates per checkout, and the number of checkouts with zero candidate hits. 

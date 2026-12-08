@@ -13,6 +13,7 @@ dependencies = [
     "tokenizers==0.22.1",
     "pydantic>=2.11,<3",
     "pyyaml>=6.0.2,<7",
+    "xgboost-cpu>=3.4.1",
 ]
 
 [project.optional-dependencies]

@@ -5,15 +5,19 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import polars as pl
+from xgboost.core import XGBoostError
 
 from retailai.config import configure_resources, load_settings
 from retailai.contracts import Split
 from retailai.data.ingestion import ingest
 from retailai.data.pipeline import prepare, resolve_run
 from retailai.data.supervised import export_supervised_preprocessed_data
+from retailai.evaluation.model_eval import evaluate_model
 from retailai.features.history import EventIndex
+from retailai.models.xgboost_model import train_xgboost
 from retailai.serving.batch import predict_batch
 from retailai.serving.predictor import BasketClassifier, Predictor
+from retailai.serving.xgboost import load_model_predictor
 
 DEFAULT_CONFIG = Path("configs/base.yaml")
 
@@ -32,10 +36,18 @@ def command_parser() -> argparse.ArgumentParser:
     supervised.add_argument("split", choices=[split.value for split in Split])
     supervised.add_argument("--run-id")
     supervised.add_argument("--negatives-per-positive", type=int, default=5)
+    train_parser = commands.add_parser(
+        "train", aliases=["train-xgboost"], help="Train and save the configured model"
+    )
+    train_parser.add_argument("--run-id", required=True)
+    evaluate_parser = commands.add_parser("evaluate", help="Evaluate a saved model on exported baskets")
+    evaluate_parser.add_argument("--model-dir", type=Path, required=True)
+    evaluate_parser.add_argument("--split", choices=[Split.VALIDATION, Split.TEST], default=Split.VALIDATION)
     batch_parser = commands.add_parser("predict-batch", help="Score CSV requests into a Parquet file")
     batch_parser.add_argument("requests", type=Path)
     batch_parser.add_argument("output", type=Path)
     batch_parser.add_argument("--run-id")
+    batch_parser.add_argument("--model-dir", type=Path)
     return parser
 
 
@@ -61,16 +73,27 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                     negatives_per_positive=args.negatives_per_positive,
                 )
             )
+        elif args.command in ("train", "train-xgboost"):
+            if settings.model_type != "XGBoost":
+                raise ValueError(f"Unsupported model type: {settings.model_type}")
+            print(train_xgboost(settings, args.run_id))
+        elif args.command == "evaluate":
+            print(evaluate_model(settings, args.model_dir, Split(args.split)))
         else:
-            if classify is None:
+            if args.model_dir is not None:
+                _, predictor = load_model_predictor(settings, args.model_dir, expected_run_id=args.run_id)
+            elif classify is not None:
+                run_path = resolve_run(settings, args.run_id)
+                index = EventIndex(
+                    pl.read_parquet(run_path / "events.parquet"),
+                    window_days=settings.candidates.popularity_window_days,
+                )
+                predictor = Predictor(index, classify)
+            else:
                 raise ValueError("No classifier is configured for batch prediction")
-            run_path = resolve_run(settings, args.run_id)
-            index = EventIndex(
-                pl.read_parquet(run_path / "events.parquet"), window_days=settings.candidates.popularity_window_days,
-            )
-            predict_batch(Predictor(index, classify), args.requests, args.output)
+            predict_batch(predictor, args.requests, args.output)
             print(args.output)
-    except (OSError, ValueError, pl.exceptions.PolarsError) as error:
+    except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError) as error:
         parser.exit(1, f"retailai: {error}\n")
     return 0
 

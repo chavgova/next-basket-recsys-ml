@@ -11,6 +11,13 @@ class SettingsModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class XGBoostConfig(SettingsModel):
+    n_estimators: int = Field(default=100, gt=0)
+    max_depth: int = Field(default=7, gt=0)
+    learning_rate: float = Field(default=0.2, gt=0, le=1)
+    top_k: int = Field(default=10, gt=0)
+
+
 class Paths(SettingsModel):
     workbook: Path
     dataset_dir: Path
@@ -40,7 +47,7 @@ class CandidateSettings(SettingsModel):
 
 class RunSettings(SettingsModel):
     mode: Literal["smoke", "full"] = "full"
-    seed: int = Field(default=42, ge=0, le=2**32 - 1)
+    seed: int = Field(default=88, ge=0, le=2**32 - 1)
     polars_threads: int = Field(default=4, gt=0)
     smoke_customers: int = Field(default=200, gt=0)
     download_timeout_seconds: float = Field(default=30, gt=0)
@@ -58,9 +65,11 @@ class FeatureSettings(SettingsModel):
 class Settings(SettingsModel):
     paths: Paths
     temporal: Temporal
+    model_type: Literal["XGBoost"] = "XGBoost"
     candidates: CandidateSettings = CandidateSettings()
     run: RunSettings = RunSettings()
     features: FeatureSettings = FeatureSettings()
+    xgboost: XGBoostConfig = XGBoostConfig()
 
 
 def read_yaml(path: Path) -> dict[str, object]:
