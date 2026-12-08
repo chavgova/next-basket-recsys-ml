@@ -11,6 +11,7 @@ RUN_ID=$(uv run --locked retailai prepare)
 uv run --locked retailai export-supervised train --run-id "$RUN_ID"
 uv run --locked retailai export-supervised validation --run-id "$RUN_ID"
 MODEL_DIR=$(uv run --locked retailai train --run-id "$RUN_ID")
+uv run --locked retailai evaluate --model-dir "$MODEL_DIR"
 ```
 
 
@@ -18,21 +19,11 @@ Export defaults to the current prepared run. To select a version, pass `--run-id
 
 ## Airflow DAG
 
-Airflow runs in its own environment and invokes the project CLI from `.retailai`.
+Airflow runs in its own environment and invokes the project CLI from `.retailai`. On the first run, the Make target installs Airflow into `.airflow/venv` and initializes its local database. Install the project dependencies with `uv sync --locked --extra api` using the project environment setup above.
 
-```sh
-uv venv .airflow/venv --python 3.12 --seed
-.airflow/venv/bin/python -m pip install 'apache-airflow==3.4.0' \
-  --constraint 'https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt'
-export AIRFLOW_HOME="$PWD/.airflow"
-export AIRFLOW__CORE__DAGS_FOLDER="$PWD/airflow/dags"
-export AIRFLOW__CORE__LOAD_EXAMPLES=False
-export RETAILAI_OVERRIDE=configs/development.yaml
-.airflow/venv/bin/airflow db migrate
-.airflow/venv/bin/airflow dags test retailai_prepare_data
-```
+Run the `prep_train_eval` DAG on the full workbook with `make prep_train_eval`. To use the development profile, run `RETAILAI_OVERRIDE=configs/development.yaml make prep_train_eval`. Set `RETAILAI_OFFLINE=1` when the active profile has a cached workbook and MiniLM files.
 
-The DAG is defined in `airflow/dags/prepare_data_and_train.py` and keeps the ID `retailai_prepare_data`. It prepares a dataset version, exports train and validation data for that run ID, and trains the configured model after the train export. The training task returns the model bundle path. Unset `RETAILAI_OVERRIDE` for the full workbook. Set `RETAILAI_OFFLINE=1` when the active profile has a cached workbook and MiniLM files.
+The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports train and validation data, trains the configured model, and evaluates it on validation. The evaluation task returns the report path. For development runs, find the report at `artifacts/development/RUN_ID/models/xgboost/evaluation_validation.json`.
 
 ## Artifacts
 
@@ -46,6 +37,7 @@ The DAG is defined in `airflow/dags/prepare_data_and_train.py` and keeps the ID 
 | `artifacts/RUN_ID/supervised/SPLIT/contexts.parquet` | Every eligible context and its full target basket |
 | `artifacts/RUN_ID/supervised/SPLIT/pairs/*.parquet` | Monthly files containing candidate SKUs, labels, and point-in-time features |
 | `artifacts/RUN_ID/models/xgboost/` | Saved model and manifest with dataset, inputs, and prediction settings |
+| `artifacts/RUN_ID/models/xgboost/evaluation_validation.json` | Basket metrics and candidate-generation statistics |
 
 ```sh
 uv run --locked python -m json.tool artifacts/RUN_ID/supervised/validation/manifest.json

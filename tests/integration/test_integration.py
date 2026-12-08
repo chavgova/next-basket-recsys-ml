@@ -172,6 +172,20 @@ def test_xgboost_train_reload_and_predict(
     assert (bundle / "model.json").is_file()
     assert main(train_args) == 0
 
+    assert main([*args, "evaluate", "--model-dir", str(bundle)]) == 0
+    report = read_json(bundle / "evaluation_validation.json")
+    assert report["checkouts"] == 2
+    assert report["metrics"]["precision_at_k"] == pytest.approx(0.5 / settings.xgboost.top_k)
+    assert report["metrics"]["recall_at_k"] == 0.25
+    assert report["metrics"]["hit_rate_at_k"] == 0.5
+    assert report["metrics"]["exact_match_at_k"] == 0.0
+    assert 0 < report["metrics"]["jaccard_at_k"] < 0.5
+    assert report["candidate_generation"]["target_recall"] == pytest.approx(1 / 3)
+    assert not (bundle / "evaluation_test.json").exists()
+    assert main([*args, "export-supervised", "test", "--run-id", run_id]) == 0
+    assert main([*args, "evaluate", "--model-dir", str(bundle), "--split", "test"]) == 0
+    assert read_json(bundle / "evaluation_test.json")["checkouts"] == 1
+
     anchor = datetime(2011, 8, 3, 10)
     run = resolve_run(settings, run_id)
     inputs = load_supervised_inputs(run, settings, None, None, None)

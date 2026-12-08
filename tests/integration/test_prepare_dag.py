@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-DAG_PATH = Path(__file__).resolve().parents[2] / "airflow" / "dags" / "prepare_data_and_train.py"
+DAG_PATH = Path(__file__).resolve().parents[2] / "airflow" / "dags" / "prep_train_eval.py"
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,12 @@ def test_dag_commands_use_the_prepared_run(monkeypatch, offline, override) -> No
 
     # Run task bodies in order without an Airflow scheduler.
     sdk = ModuleType("airflow.sdk")
-    sdk.dag = lambda **kwargs: lambda function: function
+
+    def decorate_dag(**kwargs):
+        assert kwargs["dag_id"] == "prep_train_eval"
+        return lambda function: function
+
+    sdk.dag = decorate_dag
     dependencies = []
 
     class TaskOutput(str):
@@ -51,6 +56,7 @@ def test_dag_commands_use_the_prepared_run(monkeypatch, offline, override) -> No
                 subprocess.CompletedProcess([], 0, stdout="train\n"),
                 subprocess.CompletedProcess([], 0, stdout="validation\n"),
                 subprocess.CompletedProcess([], 0, stdout="model-bundle\n"),
+                subprocess.CompletedProcess([], 0, stdout="evaluation-report\n"),
             ],
         ) as process,
     ):
@@ -63,5 +69,6 @@ def test_dag_commands_use_the_prepared_run(monkeypatch, offline, override) -> No
         [*prefix, "export-supervised", "train", "--run-id", "prepared-id"],
         [*prefix, "export-supervised", "validation", "--run-id", "prepared-id"],
         [*prefix, "train", "--run-id", "prepared-id"],
+        [*prefix, "evaluate", "--model-dir", "model-bundle"],
     ]
-    assert dependencies == [("train", "model-bundle")]
+    assert dependencies == [("train", "model-bundle"), ("validation", "evaluation-report")]
