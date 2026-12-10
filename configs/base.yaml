@@ -1,0 +1,26 @@
+model_type: XGBoost
+paths:
+  workbook: data/online_retail_II.xlsx
+  dataset_dir: data/processed
+  artifact_dir: artifacts
+temporal:
+  train_cutoff: 2011-08-01T00:00:00
+  selection_cutoff: 2011-10-01T00:00:00
+  feature_reference_days: 90
+candidates:
+  popularity_window_days: 90
+  num_favourite_categories_per_customer: 3
+  num_candidates_per_category: 25
+  num_popular_candidates_per_customer: 25
+run:
+  mode: full
+  seed: 88
+  polars_threads: 4
+  smoke_customers: 200
+  download_timeout_seconds: 30
+  download_attempts: 3
+  logging_level: INFO
+features:
+  clustering_enabled: true
+  customer_clusters_k: 5
+  product_semantic_clusters_k: 40

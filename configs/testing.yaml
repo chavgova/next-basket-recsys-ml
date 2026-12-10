@@ -1,0 +1,10 @@
+paths:
+  dataset_dir: data/processed/testing
+  artifact_dir: artifacts/testing
+run:
+  mode: smoke
+  polars_threads: 2
+  smoke_customers: 20
+  logging_level: WARNING
+features:
+  clustering_enabled: false
