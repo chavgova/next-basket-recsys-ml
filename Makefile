@@ -12,6 +12,10 @@ prep_train_eval: export AIRFLOW_HOME = $(CURDIR)/.airflow
 prep_train_eval: export AIRFLOW__CORE__DAGS_FOLDER = $(CURDIR)/airflow/dags
 prep_train_eval: export AIRFLOW__CORE__LOAD_EXAMPLES = False
 prep_train_eval:
+	@if [ -n "$${RETAILAI_OVERRIDE:-}" ] && [ ! -f "$$RETAILAI_OVERRIDE" ]; then \
+		printf 'Config override not found: %s\nUse env -u RETAILAI_OVERRIDE make prep_train_eval to run with configs/base.yaml.\n' "$$RETAILAI_OVERRIDE" >&2; \
+		exit 1; \
+	fi
 	$(AIRFLOW) db migrate
 	$(AIRFLOW) dags test prep_train_eval
 
