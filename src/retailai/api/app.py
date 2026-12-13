@@ -15,8 +15,8 @@ from xgboost.core import XGBoostError
 from retailai.config import Settings, configure_resources, load_settings
 from retailai.data.pipeline import resolve_run
 from retailai.features.history import EventIndex
+from retailai.serving.model import load_model_predictor
 from retailai.serving.predictor import BasketClassifier, Predictor
-from retailai.serving.xgboost import load_model_predictor
 
 LOGGER = logging.getLogger(__name__)
 

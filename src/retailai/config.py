@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 
 class SettingsModel(BaseModel):
@@ -16,6 +16,24 @@ class XGBoostConfig(SettingsModel):
     max_depth: int = Field(default=7, gt=0)
     learning_rate: float = Field(default=0.2, gt=0, le=1)
     top_k: int = Field(default=10, gt=0)
+
+
+class TwoTowerNN(SettingsModel):
+    user_embedding_dim: int = Field(default=32, gt=0)
+    user_layers_dimensions: list[PositiveInt] = Field(default=[64, 64, 32], min_length=1)
+    product_embedding_dim: int = Field(default=32, gt=0)
+    product_layers_dimensions: list[PositiveInt] = Field(default=[64, 64, 32], min_length=1)
+    batch_size: int = Field(default=128, gt=0)
+    max_learning_rate: float = Field(default=0.0005, gt=0, le=1)
+    margin: float = Field(default=0.2, ge=0, lt=1)  # similarity above which negatives incur loss
+    epochs: int = Field(default=12, gt=0)
+    top_k: int = Field(default=15, gt=0)
+
+    @model_validator(mode="after")
+    def validate_embedding_dimensions(self) -> Self:
+        if self.user_embedding_dim != self.product_embedding_dim:
+            raise ValueError("Cosine similarity requires equal user and product embedding dimensions")
+        return self
 
 
 class Paths(SettingsModel):
@@ -39,10 +57,10 @@ class Temporal(SettingsModel):
 
 
 class CandidateSettings(SettingsModel):
-    popularity_window_days: int = Field(default=90, gt=0)
-    num_favourite_categories_per_customer: int = Field(default=3, ge=1)
-    num_candidates_per_category: int = Field(default=25, ge=1)
-    num_popular_candidates_per_customer: int = Field(default=25, ge=0)
+    popularity_window_days: int = Field(default=30, gt=0)
+    num_favourite_categories_per_customer: int = Field(default=1, ge=1)
+    num_candidates_per_category: int = Field(default=10, ge=1)
+    num_popular_candidates_per_customer: int = Field(default=140, ge=0)
 
 
 class RunSettings(SettingsModel):
@@ -65,11 +83,12 @@ class FeatureSettings(SettingsModel):
 class Settings(SettingsModel):
     paths: Paths
     temporal: Temporal
-    model_type: Literal["XGBoost"] = "XGBoost"
+    model_type: Literal["XGBoost", "TwoTowerNN"] = "TwoTowerNN"
     candidates: CandidateSettings = CandidateSettings()
     run: RunSettings = RunSettings()
     features: FeatureSettings = FeatureSettings()
     xgboost: XGBoostConfig = XGBoostConfig()
+    twotowernn: TwoTowerNN = TwoTowerNN()
 
 
 def read_yaml(path: Path) -> dict[str, object]:

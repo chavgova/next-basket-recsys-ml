@@ -16,8 +16,8 @@ from retailai.evaluation.model_eval import evaluate_model
 from retailai.features.history import EventIndex
 from retailai.models.xgboost_model import train_xgboost
 from retailai.serving.batch import predict_batch
+from retailai.serving.model import load_model_predictor
 from retailai.serving.predictor import BasketClassifier, Predictor
-from retailai.serving.xgboost import load_model_predictor
 
 DEFAULT_CONFIG = Path("configs/base.yaml")
 
@@ -73,10 +73,13 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                     negatives_per_positive=args.negatives_per_positive,
                 )
             )
-        elif args.command in ("train", "train-xgboost"):
-            if settings.model_type != "XGBoost":
-                raise ValueError(f"Unsupported model type: {settings.model_type}")
+        elif args.command == "train-xgboost" or (args.command == "train" and settings.model_type == "XGBoost"):
             print(train_xgboost(settings, args.run_id))
+        
+        elif args.command == "train":
+            from retailai.models.two_tower_nn import train_twotower
+
+            print(train_twotower(settings, args.run_id))
         elif args.command == "evaluate":
             print(evaluate_model(settings, args.model_dir, Split(args.split)))
         else:
@@ -93,7 +96,8 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                 raise ValueError("No classifier is configured for batch prediction")
             predict_batch(predictor, args.requests, args.output)
             print(args.output)
-    except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError) as error:
+    
+    except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError) as error: 
         parser.exit(1, f"retailai: {error}\n")
     return 0
 
