@@ -14,16 +14,16 @@ def test_point_in_time_features_respect_checkout_and_reference_cutoffs() -> None
     clean_df = (
         pl.DataFrame(
             [
-                ("A", "A1", anchor - timedelta(days=91), "P", 1),
-                ("A", "A2", anchor - timedelta(days=90), "P", 2),
-                ("A", "A2", anchor - timedelta(days=90), "Q", 3),
-                ("A", "A3", anchor - timedelta(days=4), "R", 4),
-                ("A", "A4", anchor - timedelta(days=1.5), "Q", 5),
-                ("A", "A5", anchor, "P", 6),
-                ("A", "A6", anchor, "P", 7),
-                ("A", "A6", anchor, "Q", 8),
-                ("B", "Z", anchor, "P", 9),
-                ("A", "A7", anchor + timedelta(minutes=1), "P", 99),
+                ("thing", "A1", anchor - timedelta(days=91), "P", 1),
+                ("thing", "A2", anchor - timedelta(days=90), "P", 2),
+                ("thing", "A2", anchor - timedelta(days=90), "Q", 3),
+                ("thing", "A3", anchor - timedelta(days=4), "R", 4),
+                ("thing", "A4", anchor - timedelta(days=1.5), "Q", 5),
+                ("thing", "A5", anchor, "P", 6),
+                ("thing", "A6", anchor, "P", 7),
+                ("thing", "A6", anchor, "Q", 8),
+                ("something", "Z", anchor, "P", 9),
+                ("thing", "A7", anchor + timedelta(minutes=1), "P", 99),
             ],
             schema=["customer_id", "invoice_id", "invoice_completed_at", "product_id", "unit_price"],
             orient="row",
@@ -42,7 +42,7 @@ def test_point_in_time_features_respect_checkout_and_reference_cutoffs() -> None
     invoice_items_df = build_invoice_items(clean_df)
     events_df, event_items_df = build_events(build_invoices(invoice_items_df), invoice_items_df)
     candidate_pairs_df = pl.DataFrame(
-        {"customer_id": ["A", "A", "A", "A", "B"], "product_id": ["P", "Q", "R", "Z", "P"]}
+        {"customer_id": ["thing", "thing", "thing", "thing", "something"], "product_id": ["P", "Q", "R", "Z", "P"]}
     )
     snapshot = feature_snapshot(
         events_df,
@@ -52,7 +52,7 @@ def test_point_in_time_features_respect_checkout_and_reference_cutoffs() -> None
         include_anchor=True,
         candidate_pairs_df=candidate_pairs_df,
     )
-    customer = snapshot["customer_features"].filter(pl.col("customer_id") == "A").row(0, named=True)
+    customer = snapshot["customer_features"].filter(pl.col("customer_id") == "thing").row(0, named=True)
     assert customer["history_event_count"] == 5
     assert customer["customer_tenure_days"] == 91
     assert customer["customer_total_spend"] == 36
@@ -63,7 +63,7 @@ def test_point_in_time_features_respect_checkout_and_reference_cutoffs() -> None
     assert customer["customer_mean_gap_days"] == pytest.approx(91 / 4)
     assert customer["customer_median_gap_days"] == 2
     assert customer["cadence_available"]
-    assert snapshot["customer_features"].filter(pl.col("customer_id") == "B").select(
+    assert snapshot["customer_features"].filter(pl.col("customer_id") == "something").select(
         "customer_mean_gap_days",
         "customer_median_gap_days",
         "cadence_available",
@@ -78,7 +78,7 @@ def test_point_in_time_features_respect_checkout_and_reference_cutoffs() -> None
 
     pairs = {
         row["product_id"]: row
-        for row in snapshot["interaction_features"].filter(pl.col("customer_id") == "A").iter_rows(named=True)
+        for row in snapshot["interaction_features"].filter(pl.col("customer_id") == "thing").iter_rows(named=True)
     }
     assert pairs["P"]["purchased_before"]
     assert pairs["P"]["customer_product_event_count"] == 3
@@ -101,7 +101,7 @@ def test_point_in_time_features_respect_checkout_and_reference_cutoffs() -> None
     temporal_columns = ("anchor_month", "anchor_weekday", "anchor_hour")
     assert snapshot["temporal_features"].select(*temporal_columns).row(0) == (3, 3, 12)
     anchors_df = pl.DataFrame(
-        {"customer_id": ["A", "A"], "anchor_timestamp": [anchor - timedelta(days=4), anchor]}
+        {"customer_id": ["thing", "thing"], "anchor_timestamp": [anchor - timedelta(days=4), anchor]}
     )
     anchor_features_df = customer_anchor_features(events_df, anchors_df)
     assert anchor_features_df["history_event_count"].to_list() == [3, 5]

@@ -9,6 +9,7 @@ from xgboost import XGBClassifier
 from retailai.artifacts.manifest import read_json, write_json
 from retailai.config import Settings
 from retailai.data.pipeline import resolve_run
+from retailai.data.supervised import supervised_pair_shards
 
 
 def feature_matrix(rows: pl.DataFrame, columns: list[str]) -> NDArray[np.float32]:
@@ -22,6 +23,7 @@ def train_xgboost(settings: Settings, run_id: str) -> Path:
 
     if export["dataset_run_id"] != run.name or export["split"] != "train":
         raise ValueError("Expected the training export for this dataset run")
+    shards = supervised_pair_shards(train_dir, export["rows"])
 
     columns = [field["name"] for field in export["feature_schema"]]
     config = settings.xgboost
@@ -49,11 +51,7 @@ def train_xgboost(settings: Settings, run_id: str) -> Path:
             return output
         raise FileExistsError(f"Different or incomplete model bundle at {output}")
 
-    rows = (
-        pl.scan_parquet(str(train_dir / "pairs" / "*.parquet"))
-        .select(pl.col(columns).cast(pl.Float32), "label")
-        .collect()
-    )
+    rows = pl.scan_parquet(shards).select(pl.col(columns).cast(pl.Float32), "label").collect()
 
     model = XGBClassifier(**params)
     model.fit(feature_matrix(rows, columns), rows["label"].to_numpy())
@@ -75,22 +73,5 @@ def load_xgboost(bundle: Path, *, threads: int) -> XGBClassifier:
 
 
 def score_candidates(model: XGBClassifier, pairs: pl.DataFrame, columns: list[str]) -> pl.Series:
-    return pl.Series("score", model.predict_proba(feature_matrix(pairs, columns))[:, 1])
-
-
-def predict_products(
-    model: XGBClassifier,
-    pairs: pl.DataFrame,
-    columns: list[str],
-    top_k: int,
-) -> list[str]:
-    if pairs.is_empty():
-        return []
-
-    return (
-        pairs.select("product_id")
-        .with_columns(score_candidates(model, pairs, columns))
-        .sort(["score", "product_id"], descending=[True, False])
-        .head(top_k)["product_id"]
-        .to_list()
-    )
+    probabilities = model.predict_proba(feature_matrix(pairs, columns))
+    return pl.Series("score", probabilities[:, 1])  # class 1 = product in target basket

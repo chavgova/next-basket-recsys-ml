@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -158,24 +159,55 @@ def test_monthly_exports_keep_daily_features_and_full_validation_targets(
         export_supervised_preprocessed_data(settings, Split.TRAIN, run_id=run_id, negatives_per_positive=1)
 
 
-def test_xgboost_train_reload_and_predict(
-    settings: Settings, prepared_run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("model_type", "model_directory", "weights"),
+    [("XGBoost", "xgboost", "model.json"), ("TwoTowerNN", "two_tower_nn", "model.pt")],
+)
+def test_model_train_reload_and_predict(
+    settings: Settings,
+    prepared_run,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model_type: str,
+    model_directory: str,
+    weights: str,
 ) -> None:
     args, run_id = prepared_run
+    override = tmp_path / "model.yaml"
+    override.write_text(f"model_type: {model_type}\ntwotowernn:\n  epochs: 2\n  batch_size: 2\n")
+    args = [*args, "--override", str(override)]
 
     for split in ("train", "validation"):
         assert main([*args, "export-supervised", split, "--run-id", run_id]) == 0
 
     train_args = [*args, "train", "--run-id", run_id]
     assert main(train_args) == 0
-    bundle = settings.paths.artifact_dir / run_id / "models" / "xgboost"
-    assert (bundle / "model.json").is_file()
+    bundle = settings.paths.artifact_dir / run_id / "models" / model_directory
+    assert (bundle / weights).is_file()
     assert main(train_args) == 0
 
     assert main([*args, "evaluate", "--model-dir", str(bundle)]) == 0
     report = read_json(bundle / "evaluation_validation.json")
+    manifest = read_json(bundle / "manifest.json")
+    top_k = manifest["top_k"]
+    assert report["model_type"] == model_type
+    assert report["top_k"] == top_k
+    assert top_k == (settings.twotowernn.top_k if model_type == "TwoTowerNN" else settings.xgboost.top_k)
+
+    if model_type == "TwoTowerNN":
+        assert (bundle / "training_curves.png").read_bytes().startswith(b"\x89PNG")
+        history = json.loads((bundle / "training_history.json").read_text())
+        assert len(history) == 2
+        assert history[1]["learning_rate"] < history[0]["learning_rate"]
+        assert all(0 <= epoch["validation_accuracy"] <= 1 for epoch in history)
+        assert all(0 <= epoch["validation_balanced_accuracy"] <= 1 for epoch in history)
+        assert "validation_positive_recall" in history[-1]
+        best = max(history, key=lambda epoch: epoch["validation_recall_at_k"])
+        assert manifest["best_epoch"] == best["epoch"]
+        assert report["metrics"]["recall_at_k"] == pytest.approx(best["validation_recall_at_k"])
+
     assert report["checkouts"] == 2
-    assert report["metrics"]["precision_at_k"] == pytest.approx(0.5 / settings.xgboost.top_k)
+    assert report["metrics"]["precision_at_k"] == pytest.approx(0.5 / top_k)
     assert report["metrics"]["recall_at_k"] == 0.25
     assert report["metrics"]["hit_rate_at_k"] == 0.5
     assert report["metrics"]["exact_match_at_k"] == 0.0
@@ -205,7 +237,7 @@ def test_xgboost_train_reload_and_predict(
 
     monkeypatch.setenv("RETAILAI_MODEL_DIR", str(bundle))
     monkeypatch.setenv("RETAILAI_CONFIG", args[1])
-    monkeypatch.delenv("RETAILAI_OVERRIDE", raising=False)
+    monkeypatch.setenv("RETAILAI_OVERRIDE", str(override))
     monkeypatch.delenv("RETAILAI_RUN_ID", raising=False)
 
     with TestClient(app) as client:
@@ -218,7 +250,7 @@ def test_xgboost_train_reload_and_predict(
             response = client.post("/predict", json=request)
             assert response.status_code == 200
             assert response.json()["product_ids"] == prediction["product_ids"]
-            assert 0 < len(prediction["product_ids"]) <= settings.xgboost.top_k
+            assert 0 < len(prediction["product_ids"]) <= top_k
         assert batch[1]["prediction_timestamp"] == datetime(2011, 10, 2, 10)
         assert (
             client.post(
@@ -226,6 +258,14 @@ def test_xgboost_train_reload_and_predict(
             ).status_code
             == 422
         )
+
+
+def test_export_detects_missing_pair_shard(settings: Settings, prepared_run) -> None:
+    _, run_id = prepared_run
+    export = export_supervised_preprocessed_data(settings, Split.VALIDATION, run_id=run_id)
+    next((export / "pairs").glob("*.parquet")).unlink()
+    with pytest.raises(ValueError, match="Incomplete supervised export"):
+        export_supervised_preprocessed_data(settings, Split.VALIDATION, run_id=run_id)
 
 
 def test_failed_export_cleans_staging_and_can_be_retried(settings: Settings, prepared_run) -> None:

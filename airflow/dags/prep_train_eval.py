@@ -55,7 +55,8 @@ def prep_train_eval() -> None:
     validation_export = export_split.override(task_id="export_validation")(dataset_run_id, "validation")
     model_dir = train_model(dataset_run_id)
     train_export >> model_dir
-    validation_export >> evaluate_model(model_dir)
+    validation_export >> model_dir
+    evaluate_model(model_dir)
 
 
 prep_train_eval_dag = prep_train_eval()
