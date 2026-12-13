@@ -21,11 +21,13 @@ Export defaults to the current prepared run. To select a version, pass `--run-id
 
 Airflow runs in its own environment and invokes the project CLI from `.retailai`. On the first run, the Make target installs Airflow into `.airflow/venv` and initializes its local database. Install the project dependencies with `uv sync --locked --extra api` using the project environment setup above.
 
-Run the `prep_train_eval` DAG on the full workbook with `make prep_train_eval`. To use the development profile, run `RETAILAI_OVERRIDE=configs/development.yaml make prep_train_eval`. Set `RETAILAI_OFFLINE=1` when the active profile has a cached workbook and MiniLM files.
+Run the `prep_train_eval` DAG on the full workbook with `env -u RETAILAI_OVERRIDE make prep_train_eval`. The two-tower model is selected in `configs/base.yaml`. To use the development profile, run `RETAILAI_OVERRIDE=configs/development.yaml make prep_train_eval`. Set `RETAILAI_OFFLINE=1` when the active profile has a cached workbook and MiniLM files.
 
-The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports train and validation data, trains the configured model, and evaluates it on validation. The evaluation task returns the report path. For development runs, find the report at `artifacts/development/RUN_ID/models/xgboost/evaluation_validation.json`.
+The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports train and validation data, trains the configured model, and evaluates it on validation. The evaluation task returns the report path. For two-tower runs, open `artifacts/RUN_ID/models/two_tower_nn/evaluation_validation.json` and `training_curves.png` in the same folder. The development profile writes under `artifacts/development/RUN_ID/`.
 
 ## Artifacts
+
+The `model_type` setting in `configs/base.yaml` selects the model for `make prep_train_eval` and `retailai train`. With `TwoTowerNN` selected, set the epoch count and batch size under `twotowernn` in the active YAML profile. To train on an existing train and validation export, run `uv run --locked retailai train --run-id "$RUN_ID"`.
 
 
 | Path | What it shows |
@@ -38,6 +40,7 @@ The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports
 | `artifacts/RUN_ID/supervised/SPLIT/pairs/*.parquet` | Monthly files containing candidate SKUs, labels, and point-in-time features |
 | `artifacts/RUN_ID/models/xgboost/` | Saved model and manifest with dataset, inputs, and prediction settings |
 | `artifacts/RUN_ID/models/xgboost/evaluation_validation.json` | Basket metrics and candidate-generation statistics |
+| `artifacts/RUN_ID/models/two_tower_nn/` | PyTorch weights, preprocessing, basket evaluation, and epoch curves in `training_curves.png` and `training_history.json` |
 
 ```sh
 uv run --locked python -m json.tool artifacts/RUN_ID/supervised/validation/manifest.json

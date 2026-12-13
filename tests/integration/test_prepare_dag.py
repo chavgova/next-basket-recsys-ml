@@ -71,4 +71,4 @@ def test_dag_commands_use_the_prepared_run(monkeypatch, offline, override) -> No
         [*prefix, "train", "--run-id", "prepared-id"],
         [*prefix, "evaluate", "--model-dir", "model-bundle"],
     ]
-    assert dependencies == [("train", "model-bundle"), ("validation", "evaluation-report")]
+    assert dependencies == [("train", "model-bundle"), ("validation", "model-bundle")]
