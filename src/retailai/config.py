@@ -40,6 +40,7 @@ class Paths(SettingsModel):
     workbook: Path
     dataset_dir: Path
     artifact_dir: Path
+    model_dir: Path | None = None
 
 
 class Temporal(SettingsModel):
@@ -68,8 +69,6 @@ class RunSettings(SettingsModel):
     seed: int = Field(default=88, ge=0, le=2**32 - 1)
     polars_threads: int = Field(default=4, gt=0)
     smoke_customers: int = Field(default=200, gt=0)
-    download_timeout_seconds: float = Field(default=30, gt=0)
-    download_attempts: int = Field(default=3, gt=0)
     logging_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
@@ -108,7 +107,7 @@ def load_settings(base: Path, override: Path | None = None) -> Settings:
             previous = config.get(section)
             config[section] = previous | value if isinstance(value, dict) and isinstance(previous, dict) else value
     settings = Settings.model_validate(config)
-    paths = {key: (base.parent.parent / value).resolve() for key, value in settings.paths}
+    paths = {key: (base.parent.parent / value).resolve() for key, value in settings.paths if value is not None}
     features = settings.features
     if features.minilm_cache_dir is not None:
         features = features.model_copy(

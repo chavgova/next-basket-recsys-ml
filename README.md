@@ -4,6 +4,8 @@ RetailAI predicts what products a customer would buy in their next bascket based
 
 ## Preparing data locally
 
+Place the extracted Online Retail II workbook at `data/online_retail_II.xlsx`.
+
 ```sh
 export UV_PROJECT_ENVIRONMENT=.retailai
 uv sync --locked --extra api
@@ -21,7 +23,7 @@ Export defaults to the current prepared run. To select a version, pass `--run-id
 
 Airflow runs in its own environment and invokes the project CLI from `.retailai`. On the first run, the Make target installs Airflow into `.airflow/venv` and initializes its local database. Install the project dependencies with `uv sync --locked --extra api` using the project environment setup above.
 
-Run the `prep_train_eval` DAG on the full workbook with `env -u RETAILAI_OVERRIDE make prep_train_eval`. The two-tower model is selected in `configs/base.yaml`. To use the development profile, run `RETAILAI_OVERRIDE=configs/development.yaml make prep_train_eval`. Set `RETAILAI_OFFLINE=1` when the active profile has a cached workbook and MiniLM files.
+Run the `prep_train_eval` DAG on the full workbook with `env -u RETAILAI_OVERRIDE make prep_train_eval`. The two-tower model is selected in `configs/base.yaml`. To use the development profile, run `RETAILAI_OVERRIDE=configs/development.yaml make prep_train_eval`. Setting `RETAILAI_OFFLINE=1` uses cached MiniLM files during preparation.
 
 The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports train and validation data, trains the configured model, and evaluates it on validation. The evaluation task returns the report path. For two-tower runs, open `artifacts/RUN_ID/models/two_tower_nn/evaluation_validation.json` and `training_curves.png` in the same folder. The development profile writes under `artifacts/development/RUN_ID/`.
 
@@ -52,10 +54,12 @@ Both models trained on the same data exports with 71 features and used the same 
 
 ## Run predictions
 
+The default serving bundle is the 71-feature two-tower checkpoint from the MLflow comparison above. 
+
 ```sh
 export UV_PROJECT_ENVIRONMENT=.retailai
-uv run --locked retailai predict-batch requests.csv predictions.parquet --model-dir "$MODEL_DIR"
-RETAILAI_MODEL_DIR="$MODEL_DIR" uv run --locked --extra api uvicorn retailai.api.app:app
+uv run --locked retailai predict-batch requests.csv predictions.parquet
+uv run --locked --extra api uvicorn retailai.api.app:app
 ```
 
 

@@ -15,10 +15,14 @@ def get_json(url: str) -> dict:
         return json.load(response)
 
 
-bundle = Path(os.environ["RETAILAI_MODEL_DIR"])
+override = os.environ.get("RETAILAI_OVERRIDE")
+settings = load_settings(Path("configs/base.yaml"), Path(override) if override else None)
+model_dir = os.environ.get("RETAILAI_MODEL_DIR")
+bundle = Path(model_dir) if model_dir else settings.paths.model_dir
+assert bundle is not None
+
 manifest = json.loads((bundle / "manifest.json").read_text())
 run_id = manifest["dataset_run_id"]
-settings = load_settings(Path("configs/base.yaml"), Path(os.environ["RETAILAI_OVERRIDE"]))
 contexts = pl.read_parquet(settings.paths.dataset_dir / "runs" / run_id / "contexts.parquet")
 customer, anchor = (
     contexts.filter((pl.col("target_split") == "validation") & pl.col("deployment_eligible"))

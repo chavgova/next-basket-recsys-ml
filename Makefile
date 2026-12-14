@@ -22,21 +22,21 @@ docker-build:
 
 check-model-dir:
 	@case "$$RETAILAI_MODEL_DIR" in \
+		'') exit 0 ;; \
 		artifacts/*|./artifacts/*) ;; \
 		*) echo 'Set RETAILAI_MODEL_DIR to a repo-relative model directory under artifacts/.' >&2; exit 1 ;; \
-	esac
-	@test -f "$$RETAILAI_MODEL_DIR/manifest.json" || { \
+	esac; \
+	test -f "$$RETAILAI_MODEL_DIR/manifest.json" || { \
 		printf 'Model manifest missing: %s/manifest.json\n' "$$RETAILAI_MODEL_DIR" >&2; exit 1; \
 	}
 
 docker-run: check-model-dir
 	docker run --rm --user "$${RETAILAI_CONTAINER_USER:-0:0}" -p 127.0.0.1:8000:8000 \
-		-e RETAILAI_MODEL_DIR -e RETAILAI_OVERRIDE="$${RETAILAI_OVERRIDE:-configs/development.yaml}" \
+		-e RETAILAI_MODEL_DIR -e RETAILAI_OVERRIDE \
 		-v "$(CURDIR)/data:/app/data:ro" -v "$(CURDIR)/artifacts:/app/artifacts:ro" retailai:api
 
 compose-up: check-model-dir
 	$(COMPOSE) up --build --wait api
-	$(COMPOSE) up -d grafana
 
 compose-down:
 	$(COMPOSE) down
@@ -100,7 +100,7 @@ kind-up: check-model-dir
 	$(KIND) load docker-image retailai:api --name "$(KIND_CLUSTER)"
 	$(KIND_KUBECTL) apply -f deployment/kind/service.yaml
 	sed 's/^  replicas: .*/  replicas: $(KIND_REPLICAS)/' deployment/kind/api.yaml | $(KIND_KUBECTL) set env --local -f - \
-		RETAILAI_MODEL_DIR="$$RETAILAI_MODEL_DIR" RETAILAI_OVERRIDE="$${RETAILAI_OVERRIDE:-configs/development.yaml}" -o yaml > .kind/api.yaml
+		RETAILAI_MODEL_DIR="$$RETAILAI_MODEL_DIR" RETAILAI_OVERRIDE="$$RETAILAI_OVERRIDE" -o yaml > .kind/api.yaml
 	$(KIND_KUBECTL) apply -f .kind/api.yaml
 	$(KIND_KUBECTL) rollout restart deployment/retailai-api
 	$(MAKE) monitoring-up

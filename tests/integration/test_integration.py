@@ -38,7 +38,7 @@ def test_workbook_to_prepared_run_and_serving(
     config.write_text(settings.model_dump_json())
     arguments = ["--config", str(config)]
 
-    assert main([*arguments, "ingest", "--offline"]) == 0
+    assert main([*arguments, "ingest"]) == 0
     ingest_manifest = read_json(settings.paths.dataset_dir / "ingestion" / "ingestion.json")
     assert ingest_manifest["raw_rows"] == 11
     assert len(ingest_manifest["workbook_sha256"]) == 64
@@ -271,7 +271,14 @@ def test_model_train_reload_and_predict(
     assert main([*args, "predict-batch", str(requests), str(output), "--model-dir", str(bundle)]) == 0
     batch = pl.read_parquet(output).to_dicts()
 
-    monkeypatch.setenv("RETAILAI_MODEL_DIR", str(bundle))
+    if model_type == "TwoTowerNN":
+        override.write_text(override.read_text() + f"paths:\n  model_dir: {json.dumps(str(bundle))}\n")
+        default_output = tmp_path / "default_predictions.parquet"
+        assert main([*args, "predict-batch", str(requests), str(default_output)]) == 0
+        assert pl.read_parquet(default_output).to_dicts() == batch
+        monkeypatch.delenv("RETAILAI_MODEL_DIR", raising=False)
+    else:
+        monkeypatch.setenv("RETAILAI_MODEL_DIR", str(bundle))
     monkeypatch.setenv("RETAILAI_CONFIG", args[1])
     monkeypatch.setenv("RETAILAI_OVERRIDE", str(override))
     monkeypatch.delenv("RETAILAI_RUN_ID", raising=False)

@@ -29,10 +29,9 @@ def command_parser() -> argparse.ArgumentParser:
     parser.add_argument("--override", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    ingest_parser = commands.add_parser("ingest", help="Standardize an Excel workbook")
-    ingest_parser.add_argument("--offline", action="store_true")
+    commands.add_parser("ingest", help="Standardize local Excel workbook")
     prepare_parser = commands.add_parser("prepare", help="Build and publish a dataset version")
-    prepare_parser.add_argument("--offline", action="store_true")
+    prepare_parser.add_argument("--offline", action="store_true", help="Use cached MiniLM files")
     supervised = commands.add_parser("export-supervised", help="Write labeled candidate features for one split")
     supervised.add_argument("split", choices=[split.value for split in Split])
     supervised.add_argument("--run-id")
@@ -61,7 +60,7 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
         logging.basicConfig(level=settings.run.logging_level, format="%(levelname)s %(name)s %(message)s")
 
         if args.command == "ingest":
-            ingested = ingest(settings, settings.paths.dataset_dir / "ingestion", offline=args.offline)
+            ingested = ingest(settings, settings.paths.dataset_dir / "ingestion")
             print(json.dumps(ingested.manifest))
         elif args.command == "prepare":
             print(prepare(settings, offline=args.offline).name)
@@ -90,8 +89,9 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
             print(report)
 
         else:
-            if args.model_dir is not None:
-                _, predictor = load_model_predictor(settings, args.model_dir, expected_run_id=args.run_id)
+            prediction_bundle = args.model_dir or settings.paths.model_dir
+            if prediction_bundle is not None:
+                _, predictor = load_model_predictor(settings, prediction_bundle, expected_run_id=args.run_id)
             elif classify is not None:
                 run_path = resolve_run(settings, args.run_id)
                 index = EventIndex(

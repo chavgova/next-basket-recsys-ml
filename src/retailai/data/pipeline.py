@@ -59,7 +59,7 @@ def prepare(settings: Settings, *, offline: bool = False) -> Path:
 
     with TemporaryDirectory(dir=runs_dir, prefix=".pending-") as temporary:
         staging_dir = Path(temporary)
-        workbook = ingest(settings, staging_dir, offline=offline)
+        workbook = ingest(settings, staging_dir)
         LOGGER.info("Cleaning %d transaction lines", workbook.transactions.height)
         cleaned = clean_transactions(workbook.transactions, workbook.rejected)
         clean_df = cleaned.transactions

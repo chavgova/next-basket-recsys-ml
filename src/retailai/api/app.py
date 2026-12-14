@@ -41,10 +41,6 @@ def create_app(settings: Settings | None = None, *, classify: BasketClassifier |
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.predictor = None
-        model_dir = os.environ.get("RETAILAI_MODEL_DIR")
-        if classify is None and not model_dir:
-            yield
-            return
         try:
             override = os.environ.get("RETAILAI_OVERRIDE")
             active = settings or load_settings(
@@ -52,6 +48,10 @@ def create_app(settings: Settings | None = None, *, classify: BasketClassifier |
             )
             configure_resources(active)
             expected_run_id = os.environ.get("RETAILAI_RUN_ID")
+            model_dir = os.environ.get("RETAILAI_MODEL_DIR")
+            bundle = Path(model_dir) if model_dir else active.paths.model_dir
+            predictor = None
+
             if classify is not None:
                 run_path = resolve_run(active, expected_run_id)
                 index = EventIndex(
@@ -60,15 +60,14 @@ def create_app(settings: Settings | None = None, *, classify: BasketClassifier |
                 )
                 predictor = Predictor(index, classify)
                 run_id = run_path.name
-            else:
-                assert model_dir is not None
-                run_id, predictor = load_model_predictor(active, Path(model_dir), expected_run_id=expected_run_id)
+            elif bundle is not None:
+                run_id, predictor = load_model_predictor(active, bundle, expected_run_id=expected_run_id)
 
-            if predictor.index.latest_timestamp is None:
-                raise ValueError("Dataset version contains no shopping events")
-
-            application.state.predictor = predictor
-            application.state.dataset_run_id = run_id
+            if predictor is not None:
+                if predictor.index.latest_timestamp is None:
+                    raise ValueError("Dataset version contains no shopping events")
+                application.state.predictor = predictor
+                application.state.dataset_run_id = run_id
 
         except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError):
             LOGGER.exception("RetailAI artifacts could not be loaded")
