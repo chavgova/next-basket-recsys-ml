@@ -75,7 +75,7 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
             )
         elif args.command == "train-xgboost" or (args.command == "train" and settings.model_type == "XGBoost"):
             print(train_xgboost(settings, args.run_id))
-        
+
         elif args.command == "train":
             from retailai.models.two_tower_nn import train_twotower
 
@@ -96,8 +96,8 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                 raise ValueError("No classifier is configured for batch prediction")
             predict_batch(predictor, args.requests, args.output)
             print(args.output)
-    
-    except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError) as error: 
+
+    except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError) as error:
         parser.exit(1, f"retailai: {error}\n")
     return 0
 

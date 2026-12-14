@@ -30,6 +30,7 @@ docker-run: check-model-dir
 
 compose-up: check-model-dir
 	$(COMPOSE) up --build --wait api
+	$(COMPOSE) up -d grafana
 
 compose-down:
 	$(COMPOSE) down
@@ -66,3 +67,6 @@ endif
 .airflow/venv/bin/airflow:
 	test -x .airflow/venv/bin/python || uv venv .airflow/venv --python 3.12
 	uv pip install --python .airflow/venv/bin/python --constraint "$(AIRFLOW_CONSTRAINTS)" "apache-airflow==$(AIRFLOW_VERSION)"
+
+.PHONY: monitoring-up
+monitoring-up: compose-up

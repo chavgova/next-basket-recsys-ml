@@ -92,15 +92,15 @@ def evaluate_model(settings: Settings, bundle: Path, split: Split) -> Path:
     score_candidates = load_candidate_scorer(bundle, manifest, threads=settings.run.polars_threads)
     k = manifest["top_k"]
     predictions = []
-    
+
     for shard in shards:
         pairs = pl.read_parquet(shard, columns=[*CONTEXT_KEY, "product_id", *columns])
         scored = pairs.select(*CONTEXT_KEY, "product_id").with_columns(score_candidates(pairs))
         predictions.append(select_baskets(scored, k))
-    
+
     contexts = pl.read_parquet(export_dir / "contexts.parquet")
     baskets = match_baskets(contexts, pl.concat(predictions))
-    
+
     if not baskets:
         raise ValueError(f"No checkouts to evaluate for {split.value}")
 

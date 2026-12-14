@@ -9,7 +9,7 @@ def test_airflow_model_serves_predictions() -> None:
     manifest = json.loads((bundle / "manifest.json").read_text())
     report = json.loads((bundle / "evaluation_validation.json").read_text())
     run_id = manifest["dataset_run_id"]
-    
+
     assert report["dataset_run_id"] == run_id
     assert report["checkouts"] == 2
 
@@ -26,3 +26,10 @@ def test_airflow_model_serves_predictions() -> None:
             "product_ids": ["10001", "10002", "10004"],
         }
         assert client.post("/predict", json={"customer_id": "unknown"}).status_code == 422
+
+        metrics = client.get("/metrics")
+        assert metrics.status_code == 200
+        assert 'retailai_prediction_requests_total{status="200"} 1.0' in metrics.text
+        assert 'retailai_prediction_requests_total{status="422"} 1.0' in metrics.text
+        assert "retailai_prediction_duration_seconds_count 2.0" in metrics.text
+        assert "retailai_model_ready 1.0" in metrics.text

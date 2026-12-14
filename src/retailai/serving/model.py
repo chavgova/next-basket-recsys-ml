@@ -19,7 +19,7 @@ def load_candidate_scorer(
 ) -> Callable[[pl.DataFrame], pl.Series]:
     # Default for XGBoost without an explicit model type
     model_type = manifest.get("model_type", "XGBoost")
-    
+
     if model_type == "XGBoost":
         model = load_xgboost(bundle, threads=threads)
         columns = manifest["feature_columns"]
