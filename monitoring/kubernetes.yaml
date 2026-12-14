@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: retailai-monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: retailai-monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: retailai-monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: retailai-monitoring
+subjects:
+  - kind: ServiceAccount
+    name: retailai-monitoring
+    namespace: default
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: retailai-prometheus
+  template:
+    metadata:
+      labels:
+        app: retailai-prometheus
+    spec:
+      serviceAccountName: retailai-monitoring
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args: ["--config.file=/etc/retailai/prometheus.yaml", "--storage.tsdb.path=/prometheus"]
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/retailai
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: retailai-prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector:
+    app: retailai-prometheus
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-state-metrics
+spec:
+  selector:
+    matchLabels:
+      app: retailai-kube-state-metrics
+  template:
+    metadata:
+      labels:
+        app: retailai-kube-state-metrics
+    spec:
+      serviceAccountName: retailai-monitoring
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.19.0
+          args: ["--namespaces=default", "--resources=deployments"]
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-state-metrics
+spec:
+  selector:
+    app: retailai-kube-state-metrics
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+spec:
+  selector:
+    matchLabels:
+      app: retailai-grafana
+  template:
+    metadata:
+      labels:
+        app: retailai-grafana
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.2.0
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+          volumeMounts:
+            - name: config
+              mountPath: /etc/grafana/provisioning
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: retailai-grafana-config
+            items:
+              - key: datasource.yaml
+                path: datasources/prometheus.yaml
+              - key: dashboards.yaml
+                path: dashboards/retailai.yaml
+              - key: dashboard.json
+                path: json/retailai.json
+              - key: alerts.yaml
+                path: alerting/retailai.yaml
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector:
+    app: retailai-grafana
+  ports:
+    - port: 3000

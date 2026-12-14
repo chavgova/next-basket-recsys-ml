@@ -15,7 +15,7 @@
 |---|---|
 | `make airflow-up` | Starts Airflow at `http://127.0.0.1:8080` |
 | `make airflow-trigger` | Unpauses and triggers the DAG once it appears in Airflow |
-| `make compose-up` | Starts FastAPI, Prometheus, and Grafana with `RETAILAI_MODEL_DIR` set |
+| `make compose-up` | Starts the standalone Compose API with `RETAILAI_MODEL_DIR` set |
 | `make compose-test` | Runs the isolated data-to-HTTP integration test |
 | `make docker-build` and `make docker-run` | Build and run the API without Compose |
 | `make compose-down` | Stops the local services and preserves their files |
@@ -39,14 +39,24 @@ curl --fail http://127.0.0.1:8000/ready
 ```
 
 
-## Monitor predictions
-
-`make compose-up` (`make monitoring-up` is an alias). Open [Grafana](http://127.0.0.1:3000/d/retailai-api) .[Prometheus](http://127.0.0.1:9090) scrapes the API every five seconds. The dashboard shows prediction request rate by HTTP status, p95 latency, 4xx and 5xx rates, and API and model availability. (Health checks and scrapes are excluded from prediction traffic.)
-
 ## Test the containers
 
 ```sh
 make test          # unit and integration 
 make compose-test  # Airflow DAG and a real HTTP prediction in containers
+```
+
+## Deploy the API to kind
+
+
+```sh
+make kind-up     # Creates the cluster and deploy two API pods with monitoring
+make kind-status   # Checks replica count and readiness
+make kind-grafana   # http://127.0.0.1:3000/d/retailai-api
+make kind-prometheus  # http://127.0.0.1:9090/targets
+make kind-test     # Check HTTP, replace one pod, and verify the same bundle and prediction
+make kind-forward  # Forward the Service to http://127.0.0.1:8001 
+make kind-watch  #  K8s Watch at http://127.0.0.1:8090 
+make kind-down   # Deletes the local kind cluster while preserving model and data files
 ```
 

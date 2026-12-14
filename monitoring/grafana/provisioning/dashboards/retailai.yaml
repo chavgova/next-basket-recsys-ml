@@ -4,4 +4,4 @@ providers:
     folder: RetailAI
     type: file
     options:
-      path: /etc/grafana/dashboards
+      path: /etc/grafana/provisioning/json

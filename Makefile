@@ -69,4 +69,58 @@ endif
 	uv pip install --python .airflow/venv/bin/python --constraint "$(AIRFLOW_CONSTRAINTS)" "apache-airflow==$(AIRFLOW_VERSION)"
 
 .PHONY: monitoring-up
-monitoring-up: compose-up
+monitoring-up:
+	$(KIND_KUBECTL) apply -k monitoring
+	$(KIND_KUBECTL) rollout status deployment/kube-state-metrics --timeout=180s
+	$(KIND_KUBECTL) rollout status deployment/prometheus --timeout=300s
+	$(KIND_KUBECTL) rollout status deployment/grafana --timeout=300s
+
+KIND_CLUSTER ?= retailai
+KIND_KUBECONFIG := $(CURDIR)/.kind/kubeconfig
+KIND ?= kind
+KUBECTL ?= kubectl
+KIND_KUBECTL = $(KUBECTL) --kubeconfig "$(KIND_KUBECONFIG)" --context kind-$(KIND_CLUSTER)
+KIND_REPLICAS ?= 2
+KIND_WATCH_PORT ?= 8090
+
+.PHONY: kind-up kind-status kind-forward kind-watch kind-test kind-scale kind-down kind-grafana kind-prometheus
+kind-up: check-model-dir
+	$(MAKE) docker-build
+	mkdir -p .kind
+	sed 's|RETAILAI_ROOT|$(CURDIR)|g' deployment/kind/cluster.yaml > .kind/cluster.yaml
+	@if ! $(KIND) get clusters | grep -Fxq "$(KIND_CLUSTER)"; then \
+		$(KIND) create cluster --name "$(KIND_CLUSTER)" --kubeconfig "$(KIND_KUBECONFIG)" --config .kind/cluster.yaml --wait 120s; \
+	fi
+	$(KIND) load docker-image retailai:api --name "$(KIND_CLUSTER)"
+	$(KIND_KUBECTL) apply -f deployment/kind/service.yaml
+	sed 's/^  replicas: .*/  replicas: $(KIND_REPLICAS)/' deployment/kind/api.yaml | $(KIND_KUBECTL) set env --local -f - \
+		RETAILAI_MODEL_DIR="$$RETAILAI_MODEL_DIR" RETAILAI_OVERRIDE="$${RETAILAI_OVERRIDE:-configs/development.yaml}" -o yaml > .kind/api.yaml
+	$(KIND_KUBECTL) apply -f .kind/api.yaml
+	$(KIND_KUBECTL) rollout restart deployment/retailai-api
+	$(MAKE) monitoring-up
+	$(KIND_KUBECTL) rollout status deployment/retailai-api --timeout=180s
+
+kind-status:
+	$(KIND_KUBECTL) get deployment,pods,service
+
+kind-forward:
+	$(KIND_KUBECTL) port-forward service/retailai-api 8001:8000
+
+kind-grafana:
+	$(KIND_KUBECTL) port-forward service/grafana 3000:3000
+
+kind-prometheus:
+	$(KIND_KUBECTL) port-forward service/prometheus 9090:9090
+
+kind-watch:
+	KUBECONFIG="$(KIND_KUBECONFIG)" python3 docs/k8s-watch/server.py --port "$(KIND_WATCH_PORT)"
+
+kind-test:
+	python3 tests/kind/restart.py $(KIND_KUBECTL)
+
+kind-scale:
+	$(KIND_KUBECTL) scale deployment/retailai-api --replicas=$(KIND_REPLICAS)
+	$(KIND_KUBECTL) rollout status deployment/retailai-api --timeout=180s
+
+kind-down:
+	$(KIND) delete cluster --name "$(KIND_CLUSTER)" --kubeconfig "$(KIND_KUBECONFIG)"

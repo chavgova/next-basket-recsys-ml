@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K8s Watch — Kind Cluster Visualizer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">☸</div>
+      <div>
+        <h1>K8s Watch</h1>
+        <div class="subtitle">
+          Context: <span id="context-name" class="mono badge-subtle">loading…</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="control-group">
+        <span>Namespace</span>
+        <select id="namespace-select">
+          <option value="default">default</option>
+          <option value="_all">All Namespaces</option>
+        </select>
+      </label>
+
+      <label class="control-group">
+        <span>Refresh</span>
+        <select id="interval-select">
+          <option value="2000">2s</option>
+          <option value="3000" selected>3s</option>
+          <option value="5000">5s</option>
+          <option value="10000">10s</option>
+        </select>
+      </label>
+
+      <button id="toggle-pause" class="btn btn-secondary" title="Pause or resume auto-refresh">Pause</button>
+      <button id="refresh-now" class="btn btn-primary" title="Fetch snapshot now">Refresh</button>
+
+      <div class="live-indicator" id="live-indicator">
+        <span class="pulse-dot"></span>
+        <span id="last-updated">--:--:--</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="error-banner" class="error-banner hidden"></div>
+
+  <main class="container">
+    <!-- Above-the-fold Hero Stage: Live Changes + 75vh Topology -->
+    <div class="hero-stage">
+      <!-- Live State Change Ticker -->
+      <section class="panel activity-panel">
+        <div class="panel-header">
+          <h2>Live Cluster Changes</h2>
+          <button id="clear-changes" class="btn-link">Clear</button>
+        </div>
+        <div id="changes-feed" class="changes-feed">
+          <div class="empty-inline">Watching for pod births, state changes, and terminations…</div>
+        </div>
+      </section>
+
+      <!-- Main Hero Pane: Full-Width Workloads & Pod Topology (75% of screen) -->
+      <section class="panel topology-hero-panel">
+        <div class="panel-header">
+          <h2>Workloads &amp; Pod Topology</h2>
+          <span class="hint">Click any pod to inspect details &amp; logs</span>
+        </div>
+        <div id="topology-container" class="topology-container">
+          <div class="empty-state">Loading cluster workloads…</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Summary Metrics -->
+    <section class="stats-grid" aria-label="Cluster Summary">
+      <div class="stat-card">
+        <div class="stat-label">Nodes Ready</div>
+        <div class="stat-value" id="stat-nodes">-</div>
+        <div class="stat-sub" id="stat-nodes-sub">Kind cluster</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Deployments</div>
+        <div class="stat-value" id="stat-deployments">-</div>
+        <div class="stat-sub" id="stat-deployments-sub">Desired vs Ready</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Pods Running</div>
+        <div class="stat-value" id="stat-pods">-</div>
+        <div class="stat-sub" id="stat-pods-sub">0 issues</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Services</div>
+        <div class="stat-value" id="stat-services">-</div>
+        <div class="stat-sub" id="stat-services-sub">Active endpoints</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Warning Events</div>
+        <div class="stat-value" id="stat-warnings">-</div>
+        <div class="stat-sub" id="stat-warnings-sub">Recent cluster events</div>
+      </div>
+    </section>
+
+    <div class="main-grid">
+      <!-- Left Column: Nodes & Services -->
+      <div class="left-col">
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Cluster Nodes</h2>
+          </div>
+          <div id="nodes-container" class="nodes-grid"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Services</h2>
+          </div>
+          <div id="services-container" class="services-list"></div>
+        </section>
+      </div>
+
+      <!-- Right Column: Live Events -->
+      <aside class="right-col">
+        <section class="panel events-panel">
+          <div class="panel-header">
+            <h2>Cluster Events</h2>
+            <div class="filter-pills">
+              <button class="pill active" data-event-filter="all">All</button>
+              <button class="pill" data-event-filter="Warning">Warnings</button>
+            </div>
+          </div>
+          <div id="events-container" class="events-feed">
+            <div class="empty-state">Loading events…</div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Pod Inspector Modal -->
+  <div id="pod-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-pod-name">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-pod-name" class="mono">Pod</h3>
+          <div id="modal-pod-meta" class="subtitle"></div>
+        </div>
+        <button id="modal-close" class="btn btn-secondary">Close</button>
+      </div>
+      <div class="modal-body">
+        <div id="modal-pod-details" class="modal-details"></div>
+        <div class="logs-header">
+          <h4>Container Logs (last 120 lines)</h4>
+          <button id="modal-refresh-logs" class="btn btn-secondary btn-sm">Refresh Logs</button>
+        </div>
+        <pre id="modal-pod-logs" class="logs-box">Loading logs…</pre>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
