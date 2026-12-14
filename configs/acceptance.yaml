@@ -1,0 +1,5 @@
+paths:
+  dataset_dir: data/processed/acceptance
+  artifact_dir: artifacts/acceptance
+features:
+  minilm_cache_dir: data/processed/minilm

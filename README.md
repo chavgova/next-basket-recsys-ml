@@ -66,4 +66,4 @@ uv run --locked --extra api ruff check src tests airflow
 uv run --locked --extra api mypy
 ```
 
-[Features](docs/features.md) | [Evaluation protocol](docs/evaluation_protocol.md) | [Architecture](docs/architecture.md)
+[Features](docs/features.md) | [Evaluation protocol](docs/evaluation_protocol.md) | [Architecture](docs/architecture.md) | [Local Docker deployment](docs/local_deployment.md)

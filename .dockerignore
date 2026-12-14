@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!src/**
+!configs/
+!configs/*.yaml
+!airflow/
+!airflow/dags/
+!airflow/dags/**
+!tests/
+!tests/**
+**/__pycache__/
