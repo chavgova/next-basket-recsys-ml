@@ -76,15 +76,20 @@ def evaluate_model(settings: Settings, bundle: Path, split: Split) -> Path:
     model_type = manifest.get("model_type", "XGBoost")
     columns = manifest["feature_columns"]
     export_columns = [field["name"] for field in export["feature_schema"]]
-    if model_type == "TwoTowerNN":
-        # Two-tower input excludes customer-product interaction columns
+    if "feature_schema" in manifest:
+        # New two-tower bundles store the export schema separately from tower input order.
+        matching_features = export["feature_schema"] == manifest["feature_schema"]
+    elif model_type == "TwoTowerNN":
+        # Legacy two-tower bundles contain a subset of the exported features.
         selected_columns = set(columns)
-        export_columns = [name for name in export_columns if name in selected_columns]
+        matching_features = [name for name in export_columns if name in selected_columns] == columns
+    else:
+        matching_features = export_columns == columns
     if (
         export["dataset_run_id"] != run.name
         or export["split"] != split.value
         or export["candidate_settings"] != manifest["candidate_settings"]
-        or export_columns != columns
+        or not matching_features
     ):
         raise ValueError("Evaluation export does not match the model bundle")
 

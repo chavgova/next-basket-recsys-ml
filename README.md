@@ -30,23 +30,6 @@ The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports
 The `model_type` setting in `configs/base.yaml` selects the model for `make prep_train_eval` and `retailai train`. With `TwoTowerNN` selected, set the epoch count and batch size under `twotowernn` in the active YAML profile. To train on an existing train and validation export, run `uv run --locked retailai train --run-id "$RUN_ID"`.
 
 
-| Path | What it shows |
-| --- | --- |
-| `data/processed/runs/RUN_ID/cleaning.json` | Row removals and retained invoices |
-| `data/processed/runs/RUN_ID/structure.json` | Events and context counts by split |
-| `data/processed/runs/RUN_ID/feature_clusters.json` | Saved feature transforms and centroids when clustering is enabled |
-| `artifacts/RUN_ID/supervised/SPLIT/manifest.json` | Export row counts, feature order, and candidate coverage |
-| `artifacts/RUN_ID/supervised/SPLIT/contexts.parquet` | Every eligible context and its full target basket |
-| `artifacts/RUN_ID/supervised/SPLIT/pairs/*.parquet` | Monthly files containing candidate SKUs, labels, and point-in-time features |
-| `artifacts/RUN_ID/models/xgboost/` | Saved model and manifest with dataset, inputs, and prediction settings |
-| `artifacts/RUN_ID/models/xgboost/evaluation_validation.json` | Basket metrics and candidate-generation statistics |
-| `artifacts/RUN_ID/models/two_tower_nn/` | PyTorch weights, preprocessing, basket evaluation, and epoch curves in `training_curves.png` and `training_history.json` |
-
-```sh
-uv run --locked python -m json.tool artifacts/RUN_ID/supervised/validation/manifest.json
-uv run --locked python -c "import polars as pl; print(pl.scan_parquet('artifacts/RUN_ID/supervised/validation/pairs/*.parquet').group_by('label').len().collect())"
-```
-
 ## Run predictions
 
 ```sh

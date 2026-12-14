@@ -182,19 +182,26 @@ def test_model_train_reload_and_predict(
 
     train_args = [*args, "train", "--run-id", run_id]
     assert main(train_args) == 0
-    bundle = settings.paths.artifact_dir / run_id / "models" / model_directory
+    run_artifacts = settings.paths.artifact_dir / run_id
+    bundle = run_artifacts / "models" / model_directory
     assert (bundle / weights).is_file()
     assert main(train_args) == 0
 
     assert main([*args, "evaluate", "--model-dir", str(bundle)]) == 0
     report = read_json(bundle / "evaluation_validation.json")
     manifest = read_json(bundle / "manifest.json")
+    export = read_json(run_artifacts / "supervised" / "train" / "manifest.json")
+    assert sorted(manifest["feature_columns"]) == sorted(field["name"] for field in export["feature_schema"])
     top_k = manifest["top_k"]
     assert report["model_type"] == model_type
     assert report["top_k"] == top_k
     assert top_k == (settings.twotowernn.top_k if model_type == "TwoTowerNN" else settings.xgboost.top_k)
 
     if model_type == "TwoTowerNN":
+        assert manifest["feature_columns"] == manifest["user_columns"] + manifest["product_columns"]
+        assert {"purchased_before", "customer_product_recency_days", "product_in_last_event"} <= set(
+            manifest["product_columns"]
+        )
         assert (bundle / "training_curves.png").read_bytes().startswith(b"\x89PNG")
         history = json.loads((bundle / "training_history.json").read_text())
         assert len(history) == 2
@@ -222,7 +229,7 @@ def test_model_train_reload_and_predict(
     run = resolve_run(settings, run_id)
     inputs = load_supervised_inputs(run, settings, None, None, None)
     serving_rows = build_prediction_pairs(inputs, settings, "007", anchor)
-    validation = settings.paths.artifact_dir / run_id / "supervised" / "validation"
+    validation = run_artifacts / "supervised" / "validation"
     exported_rows = pl.read_parquet(validation / "pairs" / "2011-08.parquet").filter(
         pl.col("anchor_timestamp") == anchor,
         pl.col("customer_id") == "007",

@@ -17,7 +17,7 @@ from retailai.artifacts.manifest import read_json, write_json
 from retailai.config import Settings, TwoTowerNN
 from retailai.contracts import Split
 from retailai.data.pipeline import resolve_run
-from retailai.data.supervised import CONTEXT_KEY, PRODUCT_COLUMNS, supervised_pair_shards
+from retailai.data.supervised import CONTEXT_KEY, supervised_pair_shards
 from retailai.evaluation.model_eval import match_baskets, recall_at_k, select_baskets
 from retailai.features.customer import CUSTOMER_FEATURES
 
@@ -168,20 +168,19 @@ def train_twotower(settings: Settings, run_id: str) -> Path:
     train_shards = supervised_pair_shards(train_dir, train_export["rows"])
     validation_shards = supervised_pair_shards(validation_dir, validation_export["rows"])
 
-    feature_names = [field["name"] for field in train_export["feature_schema"]]
+    feature_schema = train_export["feature_schema"]
+    feature_names = [field["name"] for field in feature_schema]
     user_columns = [
         name
         for name in feature_names
         if name in USER_COLUMNS or name.startswith("customer_type_cluster_distance_")
     ]
-    product_columns = [
-        name
-        for name in feature_names
-        if name in PRODUCT_COLUMNS or name.startswith("product_semantic_cluster_distance_")
-    ]
+    # Candidate-side inputs include product attributes and customer–SKU history.
+    user_feature_names = set(user_columns)
+    product_columns = [name for name in feature_names if name not in user_feature_names]
 
     if not user_columns or not product_columns:
-        raise ValueError("Two-tower training requires both user and product features")
+        raise ValueError("Two-tower training requires both customer and candidate features")
 
     columns = user_columns + product_columns
     config = settings.twotowernn
@@ -192,6 +191,7 @@ def train_twotower(settings: Settings, run_id: str) -> Path:
         "batch_order": "tensor_shuffle",
         "checkpoint_metric": "validation_recall_at_k",
         "dataset_run_id": run.name,
+        "feature_schema": feature_schema,
         "feature_columns": columns,
         "user_columns": user_columns,
         "product_columns": product_columns,
