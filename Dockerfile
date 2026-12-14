@@ -25,6 +25,7 @@ CMD ["uvicorn", "retailai.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
 FROM runtime AS airflow
 ARG AIRFLOW_VERSION=3.4.0
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --extra api --extra tracking --no-editable
 RUN --mount=type=cache,target=/root/.cache/uv uv venv /opt/airflow-venv && uv pip install --python /opt/airflow-venv/bin/python \
     --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.12.txt" \
     "apache-airflow==${AIRFLOW_VERSION}"
@@ -41,6 +42,6 @@ CMD ["airflow", "standalone"]
 
 FROM airflow AS integration
 COPY tests/ tests/
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --extra api --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --extra api --extra tracking --no-editable
 
 FROM runtime AS api

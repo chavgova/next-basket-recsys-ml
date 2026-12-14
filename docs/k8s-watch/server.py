@@ -75,10 +75,7 @@ def summarize_pod(pod: dict) -> dict:
                 state_reason = state["terminated"]["reason"]
                 break
 
-    owners = [
-        {"kind": o.get("kind"), "name": o.get("name")}
-        for o in (meta.get("ownerReferences") or [])
-    ]
+    owners = [{"kind": o.get("kind"), "name": o.get("name")} for o in (meta.get("ownerReferences") or [])]
 
     containers = []
     for c in spec.get("containers") or []:
@@ -148,10 +145,7 @@ def summarize_deployment(dep: dict) -> dict:
         "ready": ready,
         "available": available,
         "updated": updated,
-        "images": [
-            c.get("image")
-            for c in ((spec.get("template") or {}).get("spec") or {}).get("containers", [])
-        ],
+        "images": [c.get("image") for c in ((spec.get("template") or {}).get("spec") or {}).get("containers", [])],
     }
 
 
@@ -159,10 +153,7 @@ def summarize_replicaset(rs: dict) -> dict:
     meta = rs.get("metadata", {})
     spec = rs.get("spec", {})
     status = rs.get("status", {})
-    owners = [
-        {"kind": o.get("kind"), "name": o.get("name")}
-        for o in (meta.get("ownerReferences") or [])
-    ]
+    owners = [{"kind": o.get("kind"), "name": o.get("name")} for o in (meta.get("ownerReferences") or [])]
     return {
         "name": meta.get("name"),
         "namespace": meta.get("namespace"),
@@ -201,9 +192,7 @@ def summarize_node(node: dict) -> dict:
     capacity = status.get("capacity") or {}
     labels = meta.get("labels") or {}
     roles = [
-        k.replace("node-role.kubernetes.io/", "")
-        for k in labels
-        if k.startswith("node-role.kubernetes.io/")
+        k.replace("node-role.kubernetes.io/", "") for k in labels if k.startswith("node-role.kubernetes.io/")
     ] or ["worker"]
     addresses = {a.get("type"): a.get("address") for a in (status.get("addresses") or [])}
 
@@ -223,12 +212,7 @@ def summarize_node(node: dict) -> dict:
 def summarize_event(ev: dict) -> dict:
     meta = ev.get("metadata", {})
     involved = ev.get("involvedObject") or {}
-    ts = (
-        ev.get("lastTimestamp")
-        or ev.get("eventTime")
-        or meta.get("creationTimestamp")
-        or ""
-    )
+    ts = ev.get("lastTimestamp") or ev.get("eventTime") or meta.get("creationTimestamp") or ""
     return {
         "uid": meta.get("uid"),
         "namespace": meta.get("namespace"),

@@ -29,6 +29,26 @@ The DAG in `airflow/dags/prep_train_eval.py` prepares a new dataset run, exports
 
 The `model_type` setting in `configs/base.yaml` selects the model for `make prep_train_eval` and `retailai train`. With `TwoTowerNN` selected, set the epoch count and batch size under `twotowernn` in the active YAML profile. To train on an existing train and validation export, run `uv run --locked retailai train --run-id "$RUN_ID"`.
 
+## MLflow experiment tracking
+
+Run `make mlflow-ui` from the project root and open [MLflow](http://127.0.0.1:5000).
+
+```sh
+MLFLOW_TRACKING_URI=http://127.0.0.1:5000 make prep_train_eval
+```
+
+### XGBoost and two-tower validation comparison
+
+Both models trained on the same data exports with 71 features and used the same candidate pool for all 1208 validation baskets. Both predicted up to 15 products per basket. The candidate pool contained 67.40% of actual next-basket items for both models.
+
+| Validation metric | XGBoost | Two-tower |
+| --- | ---: | ---: |
+| Recall@15 | 21.96% | **23.58%** |
+| Precision@15 | 17.11% | **17.81%** |
+| Hit rate@15 | 71.19% | **71.77%** |
+| Jaccard@15 | 9.07% | **9.62%** |
+| Exact match@15 | 0.00% | 0.00% |
+
 
 ## Run predictions
 
@@ -43,10 +63,10 @@ RETAILAI_MODEL_DIR="$MODEL_DIR" uv run --locked --extra api uvicorn retailai.api
 
 ```sh
 export UV_PROJECT_ENVIRONMENT=.retailai
-uv sync --locked --extra api
+uv sync --locked --extra api --extra tracking
 make test
-uv run --locked --extra api ruff check src tests airflow
-uv run --locked --extra api mypy
+uv run --locked --extra api --extra tracking ruff check src tests airflow
+uv run --locked --extra api --extra tracking mypy
 ```
 
 [Features](docs/features.md) | [Evaluation protocol](docs/evaluation_protocol.md) | [Architecture](docs/architecture.md) | [Local Docker deployment](docs/local_deployment.md)

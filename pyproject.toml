@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = ["fastapi>=0.116,<1", "uvicorn>=0.35,<1", "prometheus-client>=0.22,<1"]
+tracking = ["mlflow>=3.7,<4"]
 
 [project.scripts]
 retailai = "retailai.cli:main"

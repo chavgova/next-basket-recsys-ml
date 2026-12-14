@@ -28,6 +28,7 @@ services:
     environment:
       RETAILAI_OVERRIDE: "${RETAILAI_OVERRIDE:-configs/development.yaml}"
       RETAILAI_OFFLINE: "${RETAILAI_OFFLINE:-0}"
+      MLFLOW_TRACKING_URI: "${MLFLOW_TRACKING_URI:-}"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

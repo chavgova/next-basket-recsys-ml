@@ -7,10 +7,12 @@ from unittest.mock import Mock, patch
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
+from mlflow import MlflowClient
 from polars.testing import assert_frame_equal
 
 from retailai.api.app import app, create_app
 from retailai.artifacts.manifest import read_json
+from retailai.artifacts.tracking import EXPERIMENT_NAME
 from retailai.cli import main
 from retailai.config import Settings
 from retailai.contracts import Split
@@ -99,20 +101,20 @@ def prepared_run(
         settings.paths.workbook,
         [
             [
-                sale("A1", "2010-12-01T10:00:00", "10001"),
-                sale("A1", "2010-12-01T10:00:00", "10002"),
-                sale("A2", "2010-12-02T10:00:00", "10001"),
-                sale("B1", "2010-12-02T11:00:00", "10003", "002"),
-                sale("A3", "2010-12-02T12:00:00", "10001"),
-                sale("A4", "2011-01-03T10:00:00", "10001"),
+                sale("book1", "2010-12-01T10:00:00", "10001"),
+                sale("book1", "2010-12-01T10:00:00", "10002"),
+                sale("book2", "2010-12-02T10:00:00", "10001"),
+                sale("somethingelse", "2010-12-02T11:00:00", "10003", "002"),
+                sale("book3", "2010-12-02T12:00:00", "10001"),
+                sale("book4", "2011-01-03T10:00:00", "10001"),
             ],
             [
-                sale("A5", "2011-08-01T10:00:00", "10001"),
-                sale("A6", "2011-08-03T10:00:00", "10001"),
-                sale("A6", "2011-08-03T10:00:00", "10004"),
-                sale("A7", "2011-08-04T10:00:00", "10005"),
-                sale("A8", "2011-10-01T10:00:00", "10001"),
-                sale("A9", "2011-10-02T10:00:00", "10001"),
+                sale("book5", "2011-08-01T10:00:00", "10001"),
+                sale("book6", "2011-08-03T10:00:00", "10001"),
+                sale("book6", "2011-08-03T10:00:00", "10004"),
+                sale("book7", "2011-08-04T10:00:00", "10005"),
+                sale("book8", "2011-10-01T10:00:00", "10001"),
+                sale("book9", "2011-10-02T10:00:00", "10001"),
             ],
         ],
     )
@@ -172,7 +174,14 @@ def test_model_train_reload_and_predict(
     model_directory: str,
     weights: str,
 ) -> None:
+
     args, run_id = prepared_run
+    tracking_uri = f"sqlite:///{tmp_path / 'tracking.db'}"
+    tracking = MlflowClient(tracking_uri)
+    experiment_id = tracking.create_experiment(EXPERIMENT_NAME, (tmp_path / "mlflow-artifacts").as_uri())
+
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", tracking_uri)
+
     override = tmp_path / "model.yaml"
     override.write_text(f"model_type: {model_type}\ntwotowernn:\n  epochs: 2\n  batch_size: 2\n")
     args = [*args, "--override", str(override)]
@@ -220,10 +229,30 @@ def test_model_train_reload_and_predict(
     assert report["metrics"]["exact_match_at_k"] == 0.0
     assert 0 < report["metrics"]["jaccard_at_k"] < 0.5
     assert report["candidate_generation"]["target_recall"] == pytest.approx(1 / 3)
+    assert main([*args, "evaluate", "--model-dir", str(bundle)]) == 0
     assert not (bundle / "evaluation_test.json").exists()
     assert main([*args, "export-supervised", "test", "--run-id", run_id]) == 0
     assert main([*args, "evaluate", "--model-dir", str(bundle), "--split", "test"]) == 0
     assert read_json(bundle / "evaluation_test.json")["checkouts"] == 1
+
+    [tracked_run] = tracking.search_runs([experiment_id])
+    tracking_run_id = tracked_run.info.run_id
+
+    assert tracked_run.info.status == "FINISHED"
+    assert tracked_run.data.tags["dataset_run_id"] == run_id
+    assert tracked_run.data.tags["model_type"] == model_type
+    assert tracked_run.data.params["top_k"] == str(top_k)
+    assert tracked_run.data.metrics["validation.recall_at_k"] == report["metrics"]["recall_at_k"]
+    assert len(tracking.get_metric_history(tracking_run_id, "validation.recall_at_k")) == 1
+    assert tracked_run.data.metrics["test.checkouts"] == 1
+    assert f"model/{weights}" in {file.path for file in tracking.list_artifacts(tracking_run_id, "model")}
+    assert {file.path for file in tracking.list_artifacts(tracking_run_id, "evaluation")} == {
+        "evaluation/evaluation_validation.json",
+        "evaluation/evaluation_test.json",
+    }
+
+    if model_type == "TwoTowerNN":
+        assert len(tracking.get_metric_history(tracking_run_id, "epoch.train_loss")) == 2
 
     anchor = datetime(2011, 8, 3, 10)
     run = resolve_run(settings, run_id)

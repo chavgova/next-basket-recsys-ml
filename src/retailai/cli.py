@@ -7,6 +7,7 @@ from pathlib import Path
 import polars as pl
 from xgboost.core import XGBoostError
 
+from retailai.artifacts.tracking import track_model
 from retailai.config import configure_resources, load_settings
 from retailai.contracts import Split
 from retailai.data.ingestion import ingest
@@ -73,15 +74,21 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                     negatives_per_positive=args.negatives_per_positive,
                 )
             )
-        elif args.command == "train-xgboost" or (args.command == "train" and settings.model_type == "XGBoost"):
-            print(train_xgboost(settings, args.run_id))
+        elif args.command in ("train", "train-xgboost"):
+            if args.command == "train-xgboost" or settings.model_type == "XGBoost":
+                bundle = train_xgboost(settings, args.run_id)
+            else:
+                from retailai.models.two_tower_nn import train_twotower
 
-        elif args.command == "train":
-            from retailai.models.two_tower_nn import train_twotower
+                bundle = train_twotower(settings, args.run_id)
+            track_model(bundle)
+            print(bundle)
 
-            print(train_twotower(settings, args.run_id))
         elif args.command == "evaluate":
-            print(evaluate_model(settings, args.model_dir, Split(args.split)))
+            report = evaluate_model(settings, args.model_dir, Split(args.split))
+            track_model(args.model_dir, report)
+            print(report)
+
         else:
             if args.model_dir is not None:
                 _, predictor = load_model_predictor(settings, args.model_dir, expected_run_id=args.run_id)

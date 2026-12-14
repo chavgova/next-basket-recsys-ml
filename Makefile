@@ -6,9 +6,15 @@ AIRFLOW_CONSTRAINTS := https://raw.githubusercontent.com/apache/airflow/constrai
 COMPOSE = docker compose
 TEST_COMPOSE = $(COMPOSE) -f compose.test.yaml
 
-.PHONY: test prep_train_eval
+.PHONY: test prep_train_eval mlflow-ui
 test:
-	env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --locked --extra api python -m pytest -p pytest_cov tests --cov=src/retailai --cov-report=term-missing --cov-fail-under=80
+	env -u PYTHONPATH -u MLFLOW_TRACKING_URI PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --locked --extra api --extra tracking python -m pytest -p pytest_cov tests --cov=src/retailai --cov-report=term-missing --cov-fail-under=80
+
+mlflow-ui:
+	mkdir -p artifacts/mlflow
+	MLFLOW_DISABLE_TELEMETRY=true MLFLOW_DISABLE_AGENT_HINT=1 uv run --locked --extra api --extra tracking \
+		mlflow server --host 127.0.0.1 --port 5000 --workers 1 \
+		--backend-store-uri sqlite:///artifacts/mlflow/tracking.db --artifacts-destination artifacts/mlflow/files
 
 .PHONY: docker-build docker-run compose-up compose-down compose-test airflow-up airflow-trigger airflow-logs check-model-dir
 docker-build:
