@@ -1,0 +1,35 @@
+name: CD RetailAI
+on:
+  push:
+    branches:
+      - master
+      - dev
+
+permissions:
+  contents: read
+
+jobs:
+  ci-reuse:
+    uses: ./.github/workflows/ci.yaml
+
+  package-api:
+    name: Package RetailAI API image
+    needs: ci-reuse
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build and save API image
+        shell: bash
+        run: |
+          docker build --provenance=false --target api --tag retailai:api .
+          docker save retailai:api | gzip > "$RUNNER_TEMP/retailai-api.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retailai-api
+          path: ${{ runner.temp }}/retailai-api.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
