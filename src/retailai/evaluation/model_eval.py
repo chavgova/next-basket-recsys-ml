@@ -8,8 +8,8 @@ from retailai.artifacts.manifest import read_json, write_json
 from retailai.config import Settings
 from retailai.contracts import Split
 from retailai.data.pipeline import resolve_run
-from retailai.data.supervised import CONTEXT_KEY
-from retailai.models.xgboost_model import load_xgboost, score_candidates
+from retailai.data.supervised import CONTEXT_KEY, supervised_pair_shards
+from retailai.serving.model import load_candidate_scorer
 
 
 def _hits_at_k(predicted_products: Collection[str], target_products: Set[str], k: int) -> int:
@@ -52,6 +52,19 @@ def jaccard_at_k(predicted_products: Collection[str], target_products: Set[str],
     return hits / len(set(predicted_products).union(target_products))
 
 
+def select_baskets(scored_pairs: pl.DataFrame, k: int) -> pl.DataFrame:
+    # product ID as a deterministic tie-breaker
+    ordered = scored_pairs.sort(["score", "product_id"], descending=[True, False])
+    return ordered.group_by(*CONTEXT_KEY).agg(pl.col("product_id").head(k).alias("predicted_products"))
+
+
+def match_baskets(contexts: pl.DataFrame, predictions: pl.DataFrame) -> list[tuple[list[str], set[str]]]:
+    # keeping checkouts with no predicted products in the metric denominator
+    joined = contexts.join(predictions, on=CONTEXT_KEY, how="left", validate="1:1")
+    baskets = joined.select("predicted_products", "target_product_ids")
+    return [(predicted or [], set(target)) for predicted, target in baskets.iter_rows()]
+
+
 def evaluate_model(settings: Settings, bundle: Path, split: Split) -> Path:
     if split not in (Split.VALIDATION, Split.TEST):
         raise ValueError("Model evaluation requires validation or test data")
@@ -60,37 +73,39 @@ def evaluate_model(settings: Settings, bundle: Path, split: Split) -> Path:
     run = resolve_run(settings, manifest["dataset_run_id"])
     export_dir = settings.paths.artifact_dir / run.name / "supervised" / split.value
     export = read_json(export_dir / "manifest.json")
+    model_type = manifest.get("model_type", "XGBoost")
     columns = manifest["feature_columns"]
+    export_columns = [field["name"] for field in export["feature_schema"]]
+    if "feature_schema" in manifest:
+        # New two-tower bundles store the export schema separately from tower input order.
+        matching_features = export["feature_schema"] == manifest["feature_schema"]
+    elif model_type == "TwoTowerNN":
+        # Legacy two-tower bundles contain a subset of the exported features.
+        selected_columns = set(columns)
+        matching_features = [name for name in export_columns if name in selected_columns] == columns
+    else:
+        matching_features = export_columns == columns
     if (
         export["dataset_run_id"] != run.name
         or export["split"] != split.value
         or export["candidate_settings"] != manifest["candidate_settings"]
-        or [field["name"] for field in export["feature_schema"]] != columns
+        or not matching_features
     ):
         raise ValueError("Evaluation export does not match the model bundle")
 
-    model = load_xgboost(bundle, threads=settings.run.polars_threads)
+    shards = supervised_pair_shards(export_dir, export["rows"])
+    score_candidates = load_candidate_scorer(bundle, manifest, threads=settings.run.polars_threads)
     k = manifest["top_k"]
     predictions = []
-    for shard in sorted((export_dir / "pairs").glob("*.parquet")):
-        pairs = pl.read_parquet(shard, columns=[*CONTEXT_KEY, "product_id", *columns])
-        predictions.append(
-            pairs.select(*CONTEXT_KEY, "product_id")
-            .with_columns(score_candidates(model, pairs, columns))
-            .sort(["score", "product_id"], descending=[True, False])
-            .group_by(*CONTEXT_KEY)
-            .agg(pl.col("product_id").head(k).alias("predicted_products"))
-        )
-    if not predictions:
-        raise ValueError(f"No candidate shards for {split.value}")
 
-    contexts = pl.read_parquet(export_dir / "contexts.parquet").join(
-        pl.concat(predictions), on=CONTEXT_KEY, how="left", validate="1:1"
-    )
-    baskets = [
-        (predicted or [], set(target))
-        for predicted, target in contexts.select("predicted_products", "target_product_ids").iter_rows()
-    ]
+    for shard in shards:
+        pairs = pl.read_parquet(shard, columns=[*CONTEXT_KEY, "product_id", *columns])
+        scored = pairs.select(*CONTEXT_KEY, "product_id").with_columns(score_candidates(pairs))
+        predictions.append(select_baskets(scored, k))
+
+    contexts = pl.read_parquet(export_dir / "contexts.parquet")
+    baskets = match_baskets(contexts, pl.concat(predictions))
+
     if not baskets:
         raise ValueError(f"No checkouts to evaluate for {split.value}")
 
@@ -100,6 +115,7 @@ def evaluate_model(settings: Settings, bundle: Path, split: Split) -> Path:
         report,
         {
             "dataset_run_id": run.name,
+            "model_type": model_type,
             "split": split.value,
             "top_k": k,
             "checkouts": len(baskets),

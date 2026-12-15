@@ -1,9 +1,5 @@
 from datetime import datetime, timedelta
-from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
-from urllib.error import HTTPError, URLError
-from zipfile import ZipFile
 
 import polars as pl
 import pytest
@@ -13,7 +9,7 @@ from retailai.contracts import WORKBOOK_COLUMNS
 from retailai.data.cleaning import clean_transactions, remove_sheet_overlap
 from retailai.data.contexts import build_contexts, feature_reference_end
 from retailai.data.events import build_events
-from retailai.data.ingestion import download_workbook, ingest, read_workbook
+from retailai.data.ingestion import ingest, read_workbook
 from retailai.data.invoices import build_invoice_items, build_invoices
 from retailai.data.validation import standardize_sheet
 from retailai.features.pipeline import feature_snapshot
@@ -137,36 +133,9 @@ def test_event_grouping_cutoffs_and_historical_snapshot(settings: Settings, fixt
         feature_reference_end(events_df.tail(1), settings.temporal)
 
 
-def test_download_retries_and_reads_only_workbook(fixture_workbook: Path, tmp_path: Path) -> None:
-    archive_file = BytesIO()
-    with ZipFile(archive_file, mode="w") as archive:
-        archive.write(fixture_workbook, "nested/online_retail_II.xlsx")
-        archive.writestr("../outside", "ignored")
-    destination = tmp_path / "download" / "workbook.xlsx"
-    with (
-        patch(
-            "retailai.data.ingestion.urlopen",
-            side_effect=[URLError("temporary"), BytesIO(archive_file.getvalue())],
-        ) as get,
-        patch("retailai.data.ingestion.sleep") as retry_wait,
-    ):
-        download_workbook(destination, timeout=1.5, attempts=3)
-        assert get.call_count == 2
-        assert get.call_args.kwargs["timeout"] == 1.5
-        retry_wait.assert_called_once_with(1)
-    assert destination.read_bytes() == fixture_workbook.read_bytes()
-    with patch("retailai.data.ingestion.urlopen") as get:
-        download_workbook(destination, timeout=1.5, attempts=3)
-        get.assert_not_called()
-    destination.unlink()
-    with patch("retailai.data.ingestion.urlopen", side_effect=HTTPError("url", 404, "missing", {}, None)) as get:
-        with pytest.raises(HTTPError):
-            download_workbook(destination, timeout=1.5, attempts=3)
-        get.assert_called_once()
-
-
-def test_offline_requires_cached_workbook(settings: Settings, tmp_path: Path) -> None:
-    with patch("retailai.data.ingestion.download_workbook") as download:
-        with pytest.raises(FileNotFoundError, match="offline"):
-            ingest(settings, tmp_path / "output", offline=True)
-    download.assert_not_called()
+def test_ingest_requires_local_workbook(settings: Settings, tmp_path: Path) -> None:
+    output = tmp_path / "output"
+    with pytest.raises(FileNotFoundError) as error:
+        ingest(settings, output)
+    assert str(error.value) == f"Workbook not found. Add the Excel workbook at: {settings.paths.workbook}"
+    assert not output.exists()

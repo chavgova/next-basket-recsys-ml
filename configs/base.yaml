@@ -1,24 +1,28 @@
-model_type: XGBoost
+model_type: TwoTowerNN
+twotowernn:
+  epochs: 12
+  batch_size: 128
+  max_learning_rate: 0.0005
+  top_k: 15
 paths:
   workbook: data/online_retail_II.xlsx
   dataset_dir: data/processed
   artifact_dir: artifacts
+  model_dir: artifacts/model_comparison/16f3b798c17747ed80623bc55439839a/models/two_tower_nn
 temporal:
   train_cutoff: 2011-08-01T00:00:00
   selection_cutoff: 2011-10-01T00:00:00
   feature_reference_days: 90
 candidates:
-  popularity_window_days: 90
-  num_favourite_categories_per_customer: 3
-  num_candidates_per_category: 25
-  num_popular_candidates_per_customer: 25
+  popularity_window_days: 30
+  num_favourite_categories_per_customer: 1
+  num_candidates_per_category: 10
+  num_popular_candidates_per_customer: 140
 run:
   mode: full
   seed: 88
   polars_threads: 4
   smoke_customers: 200
-  download_timeout_seconds: 30
-  download_attempts: 3
   logging_level: INFO
 features:
   clustering_enabled: true

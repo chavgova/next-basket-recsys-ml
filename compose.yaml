@@ -1,0 +1,37 @@
+services:
+  api:
+    image: retailai:api
+    build:
+      context: .
+      target: api
+    user: "${RETAILAI_CONTAINER_USER:-0:0}"
+    environment:
+      RETAILAI_OVERRIDE: "${RETAILAI_OVERRIDE:-}"
+      RETAILAI_MODEL_DIR: "${RETAILAI_MODEL_DIR:-}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/data:ro
+      - ./artifacts:/app/artifacts:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  airflow:
+    image: retailai:airflow
+    build:
+      context: .
+      target: airflow
+    user: "${RETAILAI_CONTAINER_USER:-0:0}"
+    environment:
+      RETAILAI_OVERRIDE: "${RETAILAI_OVERRIDE:-configs/development.yaml}"
+      RETAILAI_OFFLINE: "${RETAILAI_OFFLINE:-0}"
+      MLFLOW_TRACKING_URI: "${MLFLOW_TRACKING_URI:-}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./.airflow/docker:/app/airflow-state

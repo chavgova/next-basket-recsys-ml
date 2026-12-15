@@ -244,6 +244,19 @@ def build_month_pairs(
     return pl.concat(batches) if batches else None
 
 
+def supervised_pair_shards(directory: Path, expected_rows: int) -> list[Path]:
+    shards = sorted((directory / "pairs").glob("*.parquet"))
+    rows = 0
+    if shards:
+        # row counts without loading the feature columns
+        rows = pl.scan_parquet(shards).select(pl.len()).collect().item()
+    if not shards or rows != expected_rows:
+        raise ValueError(
+            f"Incomplete supervised export at {directory}: expected {expected_rows} pairs, found {rows}"
+        )
+    return shards
+
+
 def export_supervised_preprocessed_data(
     settings: Settings,
     split: Split,
@@ -273,6 +286,7 @@ def export_supervised_preprocessed_data(
     if output.exists():
         existing = read_json(output / "manifest.json")
         if all(existing.get(key) == value for key, value in parameters.items()):
+            supervised_pair_shards(output, existing["rows"])
             return output
         raise FileExistsError(f"Export at {output} uses different settings")
 

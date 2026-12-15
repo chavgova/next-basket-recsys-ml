@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: default
+resources:
+  - kubernetes.yaml
+configMapGenerator:
+  - name: retailai-prometheus-config
+    files:
+      - prometheus.yaml
+  - name: retailai-grafana-config
+    files:
+      - dashboard.json=grafana/dashboard.json
+      - datasource.yaml=grafana/provisioning/datasources/prometheus.yaml
+      - dashboards.yaml=grafana/provisioning/dashboards/retailai.yaml
+      - alerts.yaml=grafana/provisioning/alerting/retailai.yaml

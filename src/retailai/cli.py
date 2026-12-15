@@ -7,6 +7,7 @@ from pathlib import Path
 import polars as pl
 from xgboost.core import XGBoostError
 
+from retailai.artifacts.tracking import track_model
 from retailai.config import configure_resources, load_settings
 from retailai.contracts import Split
 from retailai.data.ingestion import ingest
@@ -16,8 +17,8 @@ from retailai.evaluation.model_eval import evaluate_model
 from retailai.features.history import EventIndex
 from retailai.models.xgboost_model import train_xgboost
 from retailai.serving.batch import predict_batch
+from retailai.serving.model import load_model_predictor
 from retailai.serving.predictor import BasketClassifier, Predictor
-from retailai.serving.xgboost import load_model_predictor
 
 DEFAULT_CONFIG = Path("configs/base.yaml")
 
@@ -28,10 +29,9 @@ def command_parser() -> argparse.ArgumentParser:
     parser.add_argument("--override", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    ingest_parser = commands.add_parser("ingest", help="Standardize an Excel workbook")
-    ingest_parser.add_argument("--offline", action="store_true")
+    commands.add_parser("ingest", help="Standardize local Excel workbook")
     prepare_parser = commands.add_parser("prepare", help="Build and publish a dataset version")
-    prepare_parser.add_argument("--offline", action="store_true")
+    prepare_parser.add_argument("--offline", action="store_true", help="Use cached MiniLM files")
     supervised = commands.add_parser("export-supervised", help="Write labeled candidate features for one split")
     supervised.add_argument("split", choices=[split.value for split in Split])
     supervised.add_argument("--run-id")
@@ -60,7 +60,7 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
         logging.basicConfig(level=settings.run.logging_level, format="%(levelname)s %(name)s %(message)s")
 
         if args.command == "ingest":
-            ingested = ingest(settings, settings.paths.dataset_dir / "ingestion", offline=args.offline)
+            ingested = ingest(settings, settings.paths.dataset_dir / "ingestion")
             print(json.dumps(ingested.manifest))
         elif args.command == "prepare":
             print(prepare(settings, offline=args.offline).name)
@@ -74,14 +74,24 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                 )
             )
         elif args.command in ("train", "train-xgboost"):
-            if settings.model_type != "XGBoost":
-                raise ValueError(f"Unsupported model type: {settings.model_type}")
-            print(train_xgboost(settings, args.run_id))
+            if args.command == "train-xgboost" or settings.model_type == "XGBoost":
+                bundle = train_xgboost(settings, args.run_id)
+            else:
+                from retailai.models.two_tower_nn import train_twotower
+
+                bundle = train_twotower(settings, args.run_id)
+            track_model(bundle)
+            print(bundle)
+
         elif args.command == "evaluate":
-            print(evaluate_model(settings, args.model_dir, Split(args.split)))
+            report = evaluate_model(settings, args.model_dir, Split(args.split))
+            track_model(args.model_dir, report)
+            print(report)
+
         else:
-            if args.model_dir is not None:
-                _, predictor = load_model_predictor(settings, args.model_dir, expected_run_id=args.run_id)
+            prediction_bundle = args.model_dir or settings.paths.model_dir
+            if prediction_bundle is not None:
+                _, predictor = load_model_predictor(settings, prediction_bundle, expected_run_id=args.run_id)
             elif classify is not None:
                 run_path = resolve_run(settings, args.run_id)
                 index = EventIndex(
@@ -93,6 +103,7 @@ def main(argv: Sequence[str] | None = None, *, classify: BasketClassifier | None
                 raise ValueError("No classifier is configured for batch prediction")
             predict_batch(predictor, args.requests, args.output)
             print(args.output)
+
     except (OSError, ValueError, pl.exceptions.PolarsError, XGBoostError) as error:
         parser.exit(1, f"retailai: {error}\n")
     return 0

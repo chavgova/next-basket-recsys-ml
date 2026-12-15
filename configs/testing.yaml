@@ -1,3 +1,4 @@
+model_type: TwoTowerNN
 paths:
   dataset_dir: data/processed/testing
   artifact_dir: artifacts/testing
@@ -8,3 +9,5 @@ run:
   logging_level: WARNING
 features:
   clustering_enabled: false
+twotowernn:
+  epochs: 2

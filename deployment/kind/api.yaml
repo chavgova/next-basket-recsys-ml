@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retailai-api
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: retailai-api
+  template:
+    metadata:
+      labels:
+        app: retailai-api
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: retailai:api
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 90
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+              readOnly: true
+            - name: artifacts
+              mountPath: /app/artifacts
+              readOnly: true
+      volumes:
+        - name: data
+          hostPath:
+            path: /retailai/data
+            type: Directory
+        - name: artifacts
+          hostPath:
+            path: /retailai/artifacts
+            type: Directory

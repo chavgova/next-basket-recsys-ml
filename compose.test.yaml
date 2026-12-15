@@ -1,0 +1,48 @@
+name: retailai-integration
+
+services:
+  prepare:
+    image: retailai:integration
+    build:
+      context: .
+      target: integration
+    command: ["/app/.retailai/bin/python", "tests/compose/prepare.py"]
+    environment:
+      RETAILAI_OVERRIDE: configs/testing.yaml
+      RETAILAI_OFFLINE: "1"
+    volumes:
+      - test-data:/app/data
+      - test-artifacts:/app/artifacts
+
+  api:
+    image: retailai:api
+    build:
+      context: .
+      target: api
+    environment:
+      RETAILAI_OVERRIDE: configs/testing.yaml
+      RETAILAI_MODEL_DIR: /app/artifacts/testing/model
+    volumes:
+      - test-data:/app/data:ro
+      - test-artifacts:/app/artifacts:ro
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  tests:
+    image: retailai:integration
+    command: ["/app/.retailai/bin/python", "-m", "pytest", "-q", "tests/compose/check_api.py"]
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - test-artifacts:/app/artifacts:ro
+
+volumes:
+  test-data:
+  test-artifacts:
