@@ -88,8 +88,11 @@ KUBECTL ?= kubectl
 KIND_KUBECTL = $(KUBECTL) --kubeconfig "$(KIND_KUBECONFIG)" --context kind-$(KIND_CLUSTER)
 KIND_REPLICAS ?= 2
 KIND_WATCH_PORT ?= 8090
+REPLAY_LIMIT ?= 0
+REPLAY_DELAY ?= 0.25
 
 .PHONY: kind-up kind-status kind-forward kind-watch kind-test kind-scale kind-down kind-grafana kind-prometheus
+.PHONY: kind-replay kind-replay-logs kind-replay-stop
 kind-up: check-model-dir
 	$(MAKE) docker-build
 	mkdir -p .kind
@@ -123,6 +126,21 @@ kind-watch:
 
 kind-test:
 	python3 tests/kind/restart.py $(KIND_KUBECTL)
+
+kind-replay:
+	$(KIND_KUBECTL) rollout status deployment/retailai-api --timeout=180s
+	@set -e; \
+	model_dir=$$($(KIND_KUBECTL) get deployment retailai-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RETAILAI_MODEL_DIR")].value}'); \
+	override=$$($(KIND_KUBECTL) get deployment retailai-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="RETAILAI_OVERRIDE")].value}'); \
+	$(KIND_KUBECTL) set env --local -f deployment/kind/replay.yaml \
+		RETAILAI_MODEL_DIR="$$model_dir" RETAILAI_OVERRIDE="$$override" \
+		REPLAY_LIMIT="$(REPLAY_LIMIT)" REPLAY_DELAY="$(REPLAY_DELAY)" -o yaml | $(KIND_KUBECTL) create -f -
+
+kind-replay-logs:
+	$(KIND_KUBECTL) logs -f pod/retailai-replay
+
+kind-replay-stop:
+	$(KIND_KUBECTL) delete pod retailai-replay --ignore-not-found
 
 kind-scale:
 	$(KIND_KUBECTL) scale deployment/retailai-api --replicas=$(KIND_REPLICAS)

@@ -15,6 +15,16 @@ scrape_configs:
       - source_labels: [__meta_kubernetes_namespace]
         target_label: namespace
 
+  - job_name: retailai-replay
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [default]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_phase]
+        regex: retailai-replay;metrics;Running
+        action: keep
+
   - job_name: kube-state-metrics
     static_configs:
       - targets: ["kube-state-metrics:8080"]

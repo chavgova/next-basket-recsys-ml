@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: retailai-replay
+  labels:
+    app: retailai-replay
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  containers:
+    - name: replay
+      image: retailai:api
+      imagePullPolicy: Never
+      command: ["python", "-m", "retailai.evaluation.replay"]
+      ports:
+        - name: metrics
+          containerPort: 8000
+      securityContext:
+        allowPrivilegeEscalation: false
+      volumeMounts:
+        - name: data
+          mountPath: /app/data
+          readOnly: true
+        - name: artifacts
+          mountPath: /app/artifacts
+          readOnly: true
+  volumes:
+    - name: data
+      hostPath:
+        path: /retailai/data
+        type: Directory
+    - name: artifacts
+      hostPath:
+        path: /retailai/artifacts
+        type: Directory
